@@ -178,13 +178,16 @@ static void fallback_log(enum retro_log_level level, const char *fmt, ...)
 void retro_init(void)
 {
    const char *dir = NULL;
+   retro_base_directory[0] = 0;
+   retro_saves_directory[0] = 0;
 
    srand(time(NULL));
    if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) && dir)
-      sprintf(retro_base_directory, "%s", dir);
+      strlcpy(retro_base_directory, dir, sizeof(retro_base_directory));
 
+   dir = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir)
-      sprintf(retro_saves_directory, "%s", dir);
+      strlcpy(retro_saves_directory, dir, sizeof(retro_saves_directory));
 
    initialize_screnlayout_data(&screen_layout_data);
 }
@@ -1013,9 +1016,9 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
    strcpy(Config::DSiNANDPath, "dsi_nand.bin");
    strcpy(Config::DSiSDPath, "dsi_sd_card.bin");
 
-   const char *retro_username;
+   const char *retro_username = nullptr;
    if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &retro_username) && retro_username)
-      strcpy(Config::FirmwareUsername, retro_username);
+      strlcpy(Config::FirmwareUsername, retro_username, sizeof(Config::FirmwareUsername));
    else
       strcpy(Config::FirmwareUsername, "melonDS");
 
