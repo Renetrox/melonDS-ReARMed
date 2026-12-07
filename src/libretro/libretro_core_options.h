@@ -190,6 +190,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
       "enabled"
    },
+   {
+      "melonds_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
+      "Log frameskip counts and emulation and rendering times to the terminal once per second.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
 #if defined(__aarch64__) && defined(__ARM_NEON)
    {
       "melonds_experimental_neon", "Experimental ARM64 NEON", NULL,

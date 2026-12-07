@@ -1,4 +1,5 @@
 #include <chrono>
+#include "FrameskipDiagnostics.h"
 #include <ctime>
 #include <string>
 #include <vector>
@@ -88,6 +89,47 @@ static unsigned skipped_frames = 0;
 static bool frameskip_has_frame = false;
 static bool emulation_over_budget = false;
 
+static void fallback_log(enum retro_log_level level, const char *fmt, ...);
+
+static struct
+{
+   FrameskipDiagnostics::Clock::time_point start{};
+   FrameskipDiagnostics::Clock::duration emulation{};
+   unsigned frames = 0;
+   unsigned skipped = 0;
+   unsigned blocked = 0;
+} diagnostics;
+
+static void reset_frameskip_diagnostics()
+{
+   diagnostics = {};
+   FrameskipDiagnostics::Avoided2DLines = 0;
+   FrameskipDiagnostics::Render2DNs.exchange(0, std::memory_order_relaxed);
+   FrameskipDiagnostics::Render3DNs.exchange(0, std::memory_order_relaxed);
+}
+
+static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point now)
+{
+   using namespace FrameskipDiagnostics;
+   if (now - diagnostics.start < std::chrono::seconds(1))
+      return;
+
+   const auto render2D = Render2DNs.exchange(0, std::memory_order_relaxed);
+   const auto render3D = Render3DNs.exchange(0, std::memory_order_relaxed);
+   using Milliseconds = std::chrono::duration<double, std::milli>;
+   fallback_log(RETRO_LOG_INFO,
+      "[melonDS] Frameskip: emulated=%u rendered=%u skipped=%u safe_blocked=%u "
+      "2D_lines_avoided=%u emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f\n",
+      diagnostics.frames, diagnostics.frames - diagnostics.skipped,
+      diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
+      Milliseconds(diagnostics.emulation).count() / diagnostics.frames,
+      Milliseconds(std::chrono::nanoseconds(render2D)).count(),
+      Milliseconds(std::chrono::nanoseconds(render3D)).count());
+   diagnostics = {};
+   diagnostics.start = now;
+   Avoided2DLines = 0;
+}
+
 static void reset_frameskip()
 {
    skipped_frames = 0;
@@ -103,7 +145,12 @@ static bool should_skip_frame()
       return false;
 
    if (frameskip_safe && !GPU::CanSkipFrameSafely())
+   {
+      if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed) &&
+          (frameskip_mode == FrameskipMode::Fixed || emulation_over_budget))
+         ++diagnostics.blocked;
       return false;
+   }
 
    return frameskip_mode == FrameskipMode::Fixed || emulation_over_budget;
 }
@@ -394,6 +441,15 @@ static void check_variables(bool init)
    frameskip_mode = mode;
    frameskip_limit = limit;
    frameskip_safe = safe;
+
+   var = {"melonds_frameskip_diagnostics", nullptr};
+   const bool diagnose = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+      var.value && !strcmp(var.value, "enabled");
+   if (init || diagnose != FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+   {
+      reset_frameskip_diagnostics();
+      FrameskipDiagnostics::Enabled.store(diagnose, std::memory_order_relaxed);
+   }
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
    var = {"melonds_experimental_neon", nullptr};
@@ -830,20 +886,32 @@ void retro_run(void)
       const bool skip = should_skip_frame();
       const bool measure = !skip && frameskip_mode == FrameskipMode::Adaptive && !enable_opengl;
       using Clock = std::chrono::steady_clock;
-      const auto start = measure ? Clock::now() : Clock::time_point{};
+      const bool diagnose = FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed);
+      const auto start = (measure || diagnose) ? Clock::now() : Clock::time_point{};
+      if (diagnose && diagnostics.start == Clock::time_point{})
+         diagnostics.start = start;
 
       GPU::SkipFrameDrawing = skip;
       NDS::RunFrame();
       GPU::SkipFrameDrawing = false;
 
+      const auto end = (measure || diagnose) ? Clock::now() : Clock::time_point{};
       if (measure)
       {
          // A DS frame is 560190 cycles at 32 MiHz.
          constexpr std::chrono::duration<double> budget(560190.0 / (32.0 * 1024 * 1024));
-         emulation_over_budget = Clock::now() - start > budget;
+         emulation_over_budget = end - start > budget;
       }
       skipped_frames = skip ? skipped_frames + 1 : 0;
       frameskip_has_frame = true;
+
+      if (diagnose)
+      {
+         ++diagnostics.frames;
+         diagnostics.skipped += skip;
+         diagnostics.emulation += end - start;
+         log_frameskip_diagnostics(end);
+      }
    }
 
    render_frame();

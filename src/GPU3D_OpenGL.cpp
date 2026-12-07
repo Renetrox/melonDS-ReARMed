@@ -16,6 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#include "FrameskipDiagnostics.h"
 #include "GPU3D_OpenGL.h"
 
 #include <stdio.h>
@@ -1114,6 +1115,7 @@ void GLRenderer::RenderSceneChunk(int y, int h)
 
 void GLRenderer::RenderFrame()
 {
+    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     CurShaderID = -1;
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);

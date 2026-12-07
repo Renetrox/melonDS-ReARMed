@@ -16,6 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#include "FrameskipDiagnostics.h"
 #include "GPU2D_Soft.h"
 #include "GPU.h"
 
@@ -209,6 +210,7 @@ u32 SoftRenderer::ColorComposite(int i, u32 val1, u32 val2)
 
 void SoftRenderer::DrawScanline(u32 line, Unit* unit)
 {
+    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render2DNs);
     CurUnit = unit;
 
     int stride = GPU3D::CurrentRenderer->Accelerated ? (256*3 + 1) : 256;
@@ -224,9 +226,16 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
 
     if (GPU::SkipFrameDrawing && !accelerated && !needsCapture)
     {
+        if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+            ++FrameskipDiagnostics::Avoided2DLines;
+
         // Consume the software 3D line token even when 2D discards its pixels.
         if (!unit->Num)
+        {
+            timer.Pause();
             GPU3D::GetLine(n3dline);
+            timer.Resume();
+        }
 
         if (!forceblank)
         {
@@ -272,6 +281,7 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
 
     if (CurUnit->Num == 0)
     {
+        timer.Pause();
         if (!GPU3D::CurrentRenderer->Accelerated)
             _3DLine = GPU3D::GetLine(n3dline);
         else if (CurUnit->CaptureLatch && (((CurUnit->CaptureCnt >> 29) & 0x3) != 1))
@@ -279,6 +289,7 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
             _3DLine = GPU3D::GetLine(n3dline);
             //GPU3D::GLRenderer::PrepareCaptureFrame();
         }
+        timer.Resume();
     }
 
     if (forceblank)
@@ -1729,6 +1740,7 @@ void SoftRenderer::InterleaveSprites(u32 prio)
 
 void SoftRenderer::DrawSprites(u32 line, Unit* unit)
 {
+    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render2DNs);
     CurUnit = unit;
 
     if (line == 0)

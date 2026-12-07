@@ -17,7 +17,10 @@ En RetroArch, carga el archivo mediante **Cargar núcleo**, abre contenido de Ni
 | Frameskip | Disabled | Fixed dibuja un cuadro y omite hasta el límite. Adaptive omite hasta el límite cuando el último cuadro emulado completo supera aproximadamente 16,7 ms, medidos en el núcleo antes de presentar o entregar audio. |
 | Frameskip Limit | 1 | Limita a entre 1 y 5 las omisiones consecutivas. |
 | Safe Frameskip | Enabled | Veta la omisión cuando al comenzar el cuadro haya captura armada o activa, uso del FIFO de pantalla o DMA de ese FIFO. Solo interviene si se activa Frameskip. |
+| Frameskip Diagnostics | Disabled | Registra en la terminal los cuadros emulados, dibujados y omitidos, los vetos del modo seguro, las líneas 2D evitadas y los tiempos de emulación y renderizado cada segundo de juego. |
 | Experimental ARM64 NEON | Disabled | Visible en compilaciones AArch64 con NEON. Vectoriza el brillo maestro y la conversión a BGRA de las líneas que se dibujan por software. |
+
+El tiempo de emulación es el promedio por cuadro. Los tiempos 2D y 3D son acumulados en milisegundos por intervalo, y pueden solaparse si se activa el hilo 3D. En OpenGL se mide el tiempo en el núcleo al enviar el trabajo al controlador. Para comparar el coste de frameskip, mantén activado el diagnóstico en ambas mediciones y usa la misma escena y configuración de vídeo.
 
 ## Qué ejecuta un cuadro omitido
 

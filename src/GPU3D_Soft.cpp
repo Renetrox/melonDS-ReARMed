@@ -16,6 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#include "FrameskipDiagnostics.h"
 #include "GPU3D_Soft.h"
 
 #include <algorithm>
@@ -1651,6 +1652,7 @@ void SoftRenderer::VCount144()
 
 void SoftRenderer::RenderFrame()
 {
+    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     auto textureDirty = GPU::VRAMDirty_Texture.DeriveState(GPU::VRAMMap_Texture);
     auto texPalDirty = GPU::VRAMDirty_TexPal.DeriveState(GPU::VRAMMap_TexPal);
 
@@ -1689,6 +1691,7 @@ void SoftRenderer::RenderThreadFunc()
         }
         else
         {
+            FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
             ClearBuffers();
             RenderPolygons(true, &RenderPolygonRAM[0], RenderNumPolygons);
         }
