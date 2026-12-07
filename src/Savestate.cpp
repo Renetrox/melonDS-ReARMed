@@ -17,6 +17,7 @@
 */
 
 #include <stdio.h>
+#include <string.h>
 #include "Savestate.h"
 #include "Platform.h"
 
@@ -119,7 +120,7 @@ Savestate::Savestate(const char* filename, bool save)
         u32 buf = 0;
 
         fread(&buf, 4, 1, file);
-        if (buf != ((u32*)magic)[0])
+        if (memcmp(&buf, magic, sizeof(buf)) != 0)
         {
             printf("savestate: invalid magic %08X\n", buf);
             Error = true;
@@ -215,7 +216,7 @@ void Savestate::Section(const char* magic)
             u32 buf = 0;
 
             fread(&buf, 4, 1, file);
-            if (buf != ((u32*)magic)[0])
+            if (memcmp(&buf, magic, sizeof(buf)) != 0)
             {
                 if (buf == 0)
                 {
