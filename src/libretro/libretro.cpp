@@ -17,6 +17,7 @@
 #include "NDSCart_SRAMManager.h"
 #include "GPU.h"
 #include "GPU2D_Soft.h"
+#include "GPU3D_RasterSIMD.h"
 #include "SPU.h"
 #include "version.h"
 #include "frontend/FrontendUtil.h"
@@ -456,6 +457,10 @@ static void check_variables(bool init)
    GPU::Experimental3DFrameskip = mode != FrameskipMode::Disabled &&
       environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled");
+
+   var = {"melonds_experimental_simd_rasterizer", nullptr};
+   GPU3D::RasterSIMD::Enabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+      var.value && !strcmp(var.value, "enabled"), std::memory_order_relaxed);
 
    var = {"melonds_frameskip_diagnostics", nullptr};
    const bool diagnose = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&

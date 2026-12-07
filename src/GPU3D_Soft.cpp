@@ -18,6 +18,11 @@
 
 #include "FrameskipDiagnostics.h"
 #include "GPU3D_Soft.h"
+#include "GPU3D_RasterSIMD.h"
+
+#ifdef RASTERIZER_VERIFY
+#include <cstdlib>
+#endif
 
 #include <algorithm>
 #include <stdio.h>
@@ -1536,6 +1541,9 @@ RASTERIZER_STAGE void SoftRenderer::ScanlineFinalPass(s32 y)
 
 RASTERIZER_STAGE void SoftRenderer::ClearBuffers()
 {
+#ifdef MELONDS_RASTER_SIMD
+    UseRasterSIMD = RasterSIMD::Enabled.load(std::memory_order_relaxed);
+#endif
     u32 clearz = ((RenderClearAttr2 & 0x7FFF) * 0x200) + 0x1FF;
     u32 polyid = RenderClearAttr1 & 0x3F000000; // this sets the opaque polygonID
 
@@ -1612,9 +1620,26 @@ RASTERIZER_STAGE void SoftRenderer::ClearBuffers()
 
         for (int y = 0; y < ScanlineWidth*192; y+=ScanlineWidth)
         {
+            const u32 row = FirstPixelOffset + y;
+#ifdef MELONDS_RASTER_SIMD
+            if (UseRasterSIMD)
+            {
+                RasterSIMD::FillRow(ColorBuffer + row, DepthBuffer + row, AttrBuffer + row,
+                                    color, clearz, polyid);
+#ifdef RASTERIZER_VERIFY
+                for (int x = 0; x < 256; ++x)
+                {
+                    if (ColorBuffer[row+x] != color || DepthBuffer[row+x] != clearz ||
+                        AttrBuffer[row+x] != polyid)
+                        std::abort();
+                }
+#endif
+                continue;
+            }
+#endif
             for (int x = 0; x < 256; x++)
             {
-                u32 pixeladdr = FirstPixelOffset + y + x;
+                u32 pixeladdr = row + x;
                 ColorBuffer[pixeladdr] = color;
                 DepthBuffer[pixeladdr] = clearz;
                 AttrBuffer[pixeladdr] = polyid;

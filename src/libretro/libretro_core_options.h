@@ -198,6 +198,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "melonds_experimental_simd_rasterizer", "Experimental SIMD Rasterizer", NULL,
+      "Use NEON or SSE2 in the software 3D rasterizer on supported CPUs.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
       "melonds_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
       "Log frameskip counts and emulation and rendering times to the terminal once per second.",
       NULL, "video",

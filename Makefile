@@ -537,6 +537,8 @@ endif
 
 all: $(TARGET)
 
+src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
+
 ifeq ($(RASTERIZER_PROFILE),1)
 src/GPU3D_Soft.o: CXXFLAGS += -g -fno-omit-frame-pointer -DRASTERIZER_PROFILE
 endif
