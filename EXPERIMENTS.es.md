@@ -1,5 +1,7 @@
 # Núcleo experimental de melonDS Libretro
 
+Los resultados de arranque, cierre, compatibilidad y sanitizadores están en la [auditoría de la rama SIMD](AUDITORIA.es.md).
+
 Rama `test/frameskip-3d`, con la implementación 2D y sus diagnósticos preservados en `fa82bf2` de `test/drastic-inspired-optimizations`. La investigación previa se basó en [libretro/melonDS](https://github.com/libretro/melonDS/tree/4081e83). La implementación parte del código abierto del núcleo y usa las observaciones funcionales de la [investigación sobre DraStic](../Frameskip.md) para elegir la cadencia, el límite y la protección de captura.
 
 ## Compilación y opciones
