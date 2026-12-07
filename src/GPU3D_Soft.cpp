@@ -1493,48 +1493,30 @@ RASTERIZER_STAGE void SoftRenderer::ScanlineFinalPass(s32 y)
         // edges were flagged and their coverages calculated during rendering
         // this is where such edge pixels are blended with the pixels underneath
 
-        for (int x = 0; x < 256; x++)
+        const u32 row = FirstPixelOffset + y*ScanlineWidth;
+        u32* top = ColorBuffer + row;
+        const u32* bottom = top + BufferSize;
+        const u32* attrs = AttrBuffer + row;
+#ifdef MELONDS_RASTER_SIMD
+        if (UseRasterSIMD)
         {
-            u32 pixeladdr = FirstPixelOffset + (y*ScanlineWidth) + x;
-
-            u32 attr = AttrBuffer[pixeladdr];
-            if (!(attr & 0x3)) continue;
-
-            u32 coverage = (attr >> 8) & 0x1F;
-            if (coverage == 0x1F) continue;
-
-            if (coverage == 0)
-            {
-                ColorBuffer[pixeladdr] = ColorBuffer[pixeladdr+BufferSize];
-                continue;
-            }
-
-            u32 topcolor = ColorBuffer[pixeladdr];
-            u32 topR = topcolor & 0x3F;
-            u32 topG = (topcolor >> 8) & 0x3F;
-            u32 topB = (topcolor >> 16) & 0x3F;
-            u32 topA = (topcolor >> 24) & 0x1F;
-
-            u32 botcolor = ColorBuffer[pixeladdr+BufferSize];
-            u32 botR = botcolor & 0x3F;
-            u32 botG = (botcolor >> 8) & 0x3F;
-            u32 botB = (botcolor >> 16) & 0x3F;
-            u32 botA = (botcolor >> 24) & 0x1F;
-
-            coverage++;
-
-            // only blend color if the bottom pixel isn't fully transparent
-            if (botA > 0)
-            {
-                topR = ((topR * coverage) + (botR * (32-coverage))) >> 5;
-                topG = ((topG * coverage) + (botG * (32-coverage))) >> 5;
-                topB = ((topB * coverage) + (botB * (32-coverage))) >> 5;
-            }
-
-            // alpha is always blended
-            topA = ((topA * coverage) + (botA * (32-coverage))) >> 5;
-
-            ColorBuffer[pixeladdr] = topR | (topG << 8) | (topB << 16) | (topA << 24);
+#ifdef RASTERIZER_VERIFY
+            u32 expected[256];
+            for (int x = 0; x < 256; ++x)
+                expected[x] = RasterSIMD::BlendEdgeScalar(top[x], bottom[x], attrs[x]);
+#endif
+            RasterSIMD::BlendEdgeRow(top, bottom, attrs);
+#ifdef RASTERIZER_VERIFY
+            if (memcmp(top, expected, sizeof(expected)) != 0)
+                std::abort();
+#endif
+            return;
+        }
+#endif
+        for (int x = 0; x < 256; ++x)
+        {
+            if (!(attrs[x] & 3)) continue;
+            top[x] = RasterSIMD::BlendEdgeScalar(top[x], bottom[x], attrs[x]);
         }
     }
 }
