@@ -232,6 +232,10 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         {
             if (!(unit->DispCnt & (1u << 7)))
             {
+                // Window masking also latches the horizontal window edges.
+                if (unit->DispCnt & 0x6000)
+                    unit->CalculateWindowMask(line, WindowMask, OBJWindow[unit->Num]);
+
                 const u32 mode = unit->DispCnt & 7;
                 if ((unit->DispCnt & 0x0400) && (mode == 2 || (mode >= 4 && mode <= 6)))
                     AdvanceAffineBG(0);
