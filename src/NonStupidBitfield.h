@@ -92,7 +92,7 @@ struct NonStupidBitField
             BitIdx = __builtin_ctzll(RemainingBits);
             RemainingBits &= ~(1ULL << BitIdx);
 
-            if ((Size & 0x3F) && BitIdx >= Size)
+            if (DataIdx * 64 + BitIdx >= Size)
                 DataIdx = DataLength;
         }
 
@@ -144,8 +144,9 @@ struct NonStupidBitField
     {
         for (u32 i = 0; i < DataLength; i++)
         {
-            u32 idx = __builtin_ctzll(Data[i]);
-            if (Data[i] && idx + i * 64 < Size)
+            if (!Data[i]) continue;
+            const u32 idx = __builtin_ctzll(Data[i]);
+            if (idx + i * 64 < Size)
             {
                 return {*this, i, idx, Data[i] & ~(1ULL << idx)};
             }
@@ -165,6 +166,7 @@ struct NonStupidBitField
 
     void SetRange(u32 startBit, u32 bitsCount)
     {
+        if (!bitsCount) return;
         u32 startEntry = startBit >> 6;
         u64 entriesCount = (((startBit + bitsCount + 0x3F) & ~0x3F) >> 6) - startEntry;
 
@@ -180,7 +182,7 @@ struct NonStupidBitField
         }
         else
         {
-            Data[startEntry] |= ((1ULL << bitsCount) - 1) << (startBit & 0x3F);
+            Data[startEntry] |= (~u64(0) >> (64 - bitsCount)) << (startBit & 0x3F);
         }
     }
 
