@@ -169,6 +169,27 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       },
       "disabled"
    },
+   {
+      "melonds_frameskip", "Frameskip", NULL,
+      "Skip software scanline composition on selected frames. Adaptive skips when emulation exceeds the frame budget.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "fixed", "Fixed" }, { "adaptive", "Adaptive" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
+      "melonds_frameskip_limit", "Frameskip Limit", NULL,
+      "Maximum consecutive frames to skip.",
+      NULL, "video",
+      { { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { NULL, NULL } },
+      "1"
+   },
+   {
+      "melonds_frameskip_safe", "Safe Frameskip", NULL,
+      "Render complete frames when display capture or display FIFO use is detected at the beginning of the frame.",
+      NULL, "video",
+      { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
+      "enabled"
+   },
 #ifdef HAVE_THREADS
    {
       "melonds_threaded_renderer",

@@ -1,3 +1,4 @@
+#include <chrono>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -77,6 +78,35 @@ enum CurrentRenderer
 };
 
 static CurrentRenderer current_renderer = CurrentRenderer::None;
+
+enum class FrameskipMode { Disabled, Fixed, Adaptive };
+static FrameskipMode frameskip_mode = FrameskipMode::Disabled;
+static unsigned frameskip_limit = 1;
+static bool frameskip_safe = true;
+static unsigned skipped_frames = 0;
+static bool frameskip_has_frame = false;
+static bool emulation_over_budget = false;
+
+static void reset_frameskip()
+{
+   skipped_frames = 0;
+   frameskip_has_frame = false;
+   emulation_over_budget = false;
+}
+
+static bool should_skip_frame()
+{
+   if (frameskip_mode == FrameskipMode::Disabled ||
+       current_renderer != CurrentRenderer::Software || enable_opengl ||
+       !frameskip_has_frame || skipped_frames >= frameskip_limit)
+      return false;
+
+   if (frameskip_safe && !GPU::CanSkipFrameSafely())
+      return false;
+
+   return frameskip_mode == FrameskipMode::Fixed || emulation_over_budget;
+}
+
 
 static void fallback_log(enum retro_log_level level, const char *fmt, ...)
 {
@@ -331,6 +361,7 @@ static bool load_rom()
 
 void retro_reset(void)
 {
+   reset_frameskip();
    NDS::Reset();
    load_rom();
 }
@@ -338,6 +369,31 @@ void retro_reset(void)
 static void check_variables(bool init)
 {
    struct retro_variable var = {0};
+
+   FrameskipMode mode = FrameskipMode::Disabled;
+   var.key = "melonds_frameskip";
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "fixed")) mode = FrameskipMode::Fixed;
+      if (!strcmp(var.value, "adaptive")) mode = FrameskipMode::Adaptive;
+   }
+
+   unsigned limit = 1;
+   var = {"melonds_frameskip_limit", nullptr};
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value &&
+       var.value[0] >= '1' && var.value[0] <= '5' && !var.value[1])
+      limit = var.value[0] - '0';
+
+   var = {"melonds_frameskip_safe", nullptr};
+   const bool safe = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ||
+      !var.value || strcmp(var.value, "disabled");
+
+   if (init || mode != frameskip_mode || limit != frameskip_limit || safe != frameskip_safe)
+      reset_frameskip();
+   frameskip_mode = mode;
+   frameskip_limit = limit;
+   frameskip_safe = safe;
+
 
 #ifdef HAVE_OPENGL
    bool gl_update = false;
@@ -762,7 +818,26 @@ void retro_run(void)
       NDS::MicInputFrame(NULL, 0);
    }
 
-   if (current_renderer != CurrentRenderer::None) NDS::RunFrame();
+   if (current_renderer != CurrentRenderer::None)
+   {
+      const bool skip = should_skip_frame();
+      const bool measure = !skip && frameskip_mode == FrameskipMode::Adaptive && !enable_opengl;
+      using Clock = std::chrono::steady_clock;
+      const auto start = measure ? Clock::now() : Clock::time_point{};
+
+      GPU::SkipFrameDrawing = skip;
+      NDS::RunFrame();
+      GPU::SkipFrameDrawing = false;
+
+      if (measure)
+      {
+         // A DS frame is 560190 cycles at 32 MiHz.
+         constexpr std::chrono::duration<double> budget(560190.0 / (32.0 * 1024 * 1024));
+         emulation_over_budget = Clock::now() - start > budget;
+      }
+      skipped_frames = skip ? skipped_frames + 1 : 0;
+      frameskip_has_frame = true;
+   }
 
    render_frame();
 
@@ -1013,6 +1088,7 @@ bool retro_unserialize(const void *data, size_t size)
       Savestate* savestate = new Savestate((void*)data, size, false);
       NDS::DoSavestate(savestate);
       delete savestate;
+      reset_frameskip();
 
       return true;
    }
