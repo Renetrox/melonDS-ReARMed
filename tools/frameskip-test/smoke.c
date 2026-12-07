@@ -14,7 +14,7 @@
 #endif
 static const char *mode;
 static const char *directory;
-static bool threaded, neon, safe, experiment, diagnostics, simd, lifecycle, jit;
+static bool threaded, neon, safe, experiment, diagnostics, simd, lifecycle, jit, fast_memory;
 static unsigned capture;
 static unsigned frame_number, options_seen;
 static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
@@ -69,6 +69,7 @@ static bool environment(unsigned command, void *data)
     {
         struct retro_variable *v = data;
         if (!strcmp(v->key, "melonds_jit_enable") && jit) v->value = "enabled";
+        else if (!strcmp(v->key, "melonds_jit_fast_memory") && fast_memory) v->value = "enabled";
         else if (!strcmp(v->key, "melonds_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = "2";
@@ -215,7 +216,8 @@ int main(int argc, char **argv)
     capture = atoi(argv[6]);
     safe = atoi(argv[7]);
     lifecycle = getenv("MELONDS_TEST_CYCLES") != NULL;
-    jit = getenv("MELONDS_TEST_JIT") != NULL;
+    fast_memory = getenv("MELONDS_TEST_FAST_MEMORY") != NULL;
+    jit = fast_memory || getenv("MELONDS_TEST_JIT") != NULL;
     diagnostics = argc >= 9;
     simd = argc == 10 && atoi(argv[9]);
     experiment = diagnostics && atoi(argv[8]);
