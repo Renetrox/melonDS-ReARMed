@@ -229,11 +229,11 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
             ++FrameskipDiagnostics::Avoided2DLines;
 
-        // Consume the software 3D line token even when 2D discards its pixels.
+        // Release the software 3D line without reading its pixels.
         if (!unit->Num)
         {
             timer.Pause();
-            GPU3D::GetLine(n3dline);
+            GPU3D::DiscardLine(n3dline);
             timer.Resume();
         }
 

@@ -104,6 +104,8 @@ static void reset_frameskip_diagnostics()
 {
    diagnostics = {};
    FrameskipDiagnostics::Avoided2DLines = 0;
+   FrameskipDiagnostics::Skipped3DFrames = 0;
+   FrameskipDiagnostics::Blocked3DFrames = 0;
    FrameskipDiagnostics::Render2DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Render3DNs.exchange(0, std::memory_order_relaxed);
 }
@@ -119,15 +121,19 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
    using Milliseconds = std::chrono::duration<double, std::milli>;
    fallback_log(RETRO_LOG_INFO,
       "[melonDS] Frameskip: emulated=%u rendered=%u skipped=%u safe_blocked=%u "
-      "2D_lines_avoided=%u emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f\n",
+      "2D_lines_avoided=%u 3D_skipped=%u 3D_safe_blocked=%u "
+      "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
+      Skipped3DFrames, Blocked3DFrames,
       Milliseconds(diagnostics.emulation).count() / diagnostics.frames,
       Milliseconds(std::chrono::nanoseconds(render2D)).count(),
       Milliseconds(std::chrono::nanoseconds(render3D)).count());
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;
+   Skipped3DFrames = 0;
+   Blocked3DFrames = 0;
 }
 
 static void reset_frameskip()
@@ -148,7 +154,11 @@ static bool should_skip_frame()
    {
       if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed) &&
           (frameskip_mode == FrameskipMode::Fixed || emulation_over_budget))
+      {
          ++diagnostics.blocked;
+         if (GPU::Experimental3DFrameskip)
+            ++FrameskipDiagnostics::Blocked3DFrames;
+      }
       return false;
    }
 
@@ -441,6 +451,11 @@ static void check_variables(bool init)
    frameskip_mode = mode;
    frameskip_limit = limit;
    frameskip_safe = safe;
+
+   var = {"melonds_experimental_3d_frameskip", nullptr};
+   GPU::Experimental3DFrameskip = mode != FrameskipMode::Disabled &&
+      environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+      var.value && !strcmp(var.value, "enabled");
 
    var = {"melonds_frameskip_diagnostics", nullptr};
    const bool diagnose = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&

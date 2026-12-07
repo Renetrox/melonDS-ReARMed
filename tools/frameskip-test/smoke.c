@@ -5,13 +5,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "libretro.h"
 
 #define FRAMES 12
 static const char *mode;
 static const char *directory;
-static bool threaded, neon, capture, safe;
+static bool threaded, neon, safe, experiment, diagnostics;
+static unsigned capture;
 static unsigned frame_number, options_seen;
 static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
 static size_t audio_frames[FRAMES];
@@ -43,6 +45,11 @@ static bool environment(unsigned command, void *data)
                 options_seen |= 2;
             if (!strcmp(def->key, "melonds_frameskip_safe"))
                 options_seen |= 4;
+            if (!strcmp(def->key, "melonds_experimental_3d_frameskip"))
+            {
+                assert(!strcmp(def->default_value, "disabled"));
+                options_seen |= 16;
+            }
             if (!strcmp(def->key, "melonds_experimental_neon"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
@@ -59,6 +66,8 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = "2";
         else if (!strcmp(v->key, "melonds_boot_directly")) v->value = "enabled";
         else if (!strcmp(v->key, "melonds_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_experimental_neon")) v->value = neon ? "enabled" : "disabled";
         else return false;
         return true;
@@ -126,24 +135,44 @@ static void make_rom(uint8_t *rom)
 {
     // ARM9 changes the backdrop in VBlank and counts those transitions in RAM.
     uint32_t arm9[] = {
-        0xe59f0048, 0xe3a01801, 0xe5801000, // DISPCNT = 0x10000
+        0xe59f0048, 0xe3a01801, 0xeb000022, // call 3D setup (word 38)
         0xe59f2040, 0xe59f5040, 0xe3a03000, // palette, RAM, count = 0
         0xe59f603c, 0xe59f103c, 0xe1a00000, // load brightness address and build value
         0xe1c610b0,                         // store brightness
         0xe1d040b6, 0xe35400c0, 0x2afffffc, // wait for VCount < 192
         0xe1d040b6, 0xe35400c0, 0x3afffffc, // wait for VCount >= 192
-        0xe2833001, 0xe1c230b0, 0xe5853000, 0xeafffff5,
+        0xe2833001, 0xeb000037, 0xe5853000, 0xeafffff5, // call color update (word 74)
         0x04000000, 0x05000000, 0x02001000, 0x0400006c, 0x00004008,
         // Optional VBlank subroutine: map VRAM A to LCDC, read the last
         // capture pixel and arm another display capture for the next frame.
         0xe59f6020, 0xe3a01080, 0xe5c61000,
         0xe59f6018, 0xe1d610b0, 0xe5851008,
-        0xe59f6010, 0xe3a01102, 0xe5861000, 0xeaffffe6,
+        0xe59f6010, 0xe59f10cc, 0xe5861000, 0xeaffffe6,
         0x04000240, 0x06800000, 0x04000064,
+        // Word 38. Enable 3D on BG0, set the viewport and submit a green triangle.
+        0xe3811008, 0xe3811c01, 0xe5801000,
+        0xe59f6034, 0xe59f1034, 0xe1c610b0, // POWCNT1
+        0xe59f6030, 0xe59f1030, 0xe5861000, // viewport 0,0 to 255,191
+        0xe59f602c, 0xe28f702c, 0xe3a0800d, // GXFIFO, data pointer and word count
+        0xe4971004, 0xe5861000, 0xe2588001, 0x1afffffb,
+        0xe12fff1e, 0xe1a00000,
+        0x04000304, 0x0000820f, 0x04000580, 0xbfff0000, 0x04000400,
+        0x40292000, 0x03e0, 0x001f00c0, 0,
+        0x41232323, 0xf800f800, 0, 0xf8000800, 0, 0x08000000, 0,
+        0x50, 0,
+        // Word 74. Change the opaque clear color on odd VBlanks only,
+        // so a discarded changed frame can be followed by an identical one.
+        0xe1c230b0, 0xe3130001, 0x012fff1e,
+        0xe59f6010, 0xe59f1010, 0xe1811003, 0xe5861000, 0xe12fff1e,
+        0xe1a00000, 0x04000350, 0x001f0000, 0x81300000,
+        // Wait until VCount 0 before arming a 3D-only display capture.
+        0xe1d040b6, 0xe3540000, 0x1afffffc, 0xe5861000, 0xeaffffae,
     };
     if (capture)
     {
         arm9[19] = 0xea000004; // branch to capture subroutine at word 25
+        if (capture == 2)
+            arm9[33] = 0xea000033; // branch to late capture at word 86
         arm9[24] = 0x8008;     // dim instead of brighten in this fixture
     }
 
@@ -164,9 +193,9 @@ static void make_rom(uint8_t *rom)
 
 int main(int argc, char **argv)
 {
-    if (argc != 8)
+    if (argc != 8 && argc != 9)
     {
-        fprintf(stderr, "Usage: %s CORE SYSTEM_DIRECTORY MODE THREADED NEON CAPTURE SAFE\n", argv[0]);
+        fprintf(stderr, "Usage: %s CORE SYSTEM_DIRECTORY MODE THREADED NEON CAPTURE SAFE [EXPERIMENTAL_3D]\n", argv[0]);
         return 2;
     }
     directory = argv[2];
@@ -175,6 +204,8 @@ int main(int argc, char **argv)
     neon = atoi(argv[5]);
     capture = atoi(argv[6]);
     safe = atoi(argv[7]);
+    diagnostics = argc == 9;
+    experiment = diagnostics && atoi(argv[8]);
 
     void *core = dlopen(argv[1], RTLD_NOW);
     if (!core)
@@ -197,7 +228,7 @@ int main(int argc, char **argv)
 #undef LOAD
 
     set_environment(environment);
-    assert((options_seen & 7) == 7);
+    assert((options_seen & 23) == 23);
 #if defined(__aarch64__) && defined(__ARM_NEON)
     assert(options_seen & 8);
 #else
@@ -215,6 +246,8 @@ int main(int argc, char **argv)
     const uint32_t *counters = (const uint32_t *)((const uint8_t *)get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x1000);
     for (frame_number = 0; frame_number < FRAMES; ++frame_number)
     {
+        if (diagnostics && frame_number == FRAMES - 1)
+            nanosleep(&(struct timespec){.tv_sec = 1}, NULL);
         run();
         arm9_counter[frame_number] = counters[0];
         arm7_counter[frame_number] = counters[1];

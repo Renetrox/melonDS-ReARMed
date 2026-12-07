@@ -307,6 +307,9 @@ void ResetRenderingState()
 
 void Reset()
 {
+    if (CurrentRenderer)
+        CurrentRenderer->SyncRenderState();
+
     CmdFIFO.Clear();
     CmdPIPE.Clear();
 
@@ -388,6 +391,8 @@ void Reset()
 
 void DoSavestate(Savestate* file)
 {
+    if (!file->Saving)
+        CurrentRenderer->SyncRenderState();
     file->Section("GP3D");
 
     CmdFIFO.DoSavestate(file);
@@ -636,7 +641,12 @@ void SetEnabled(bool geometry, bool rendering)
     GeometryEnabled = geometry;
     RenderingEnabled = rendering;
 
-    if (!rendering) ResetRenderingState();
+    if (!rendering)
+    {
+        if (CurrentRenderer)
+            CurrentRenderer->SyncRenderState();
+        ResetRenderingState();
+    }
 }
 
 
@@ -2611,6 +2621,12 @@ void SetRenderXPos(u16 xpos)
     if (!RenderingEnabled) return;
 
     RenderXPos = xpos & 0x01FF;
+}
+
+void DiscardLine(int line)
+{
+    if (!AbortFrame)
+        CurrentRenderer->DiscardLine(line);
 }
 
 u32 ScrolledLine[256];

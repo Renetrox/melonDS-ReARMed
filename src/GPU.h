@@ -613,6 +613,7 @@ void WriteOAM(u32 addr, T val)
 void SetPowerCnt(u32 val);
 
 extern bool SkipFrameDrawing;
+extern bool Experimental3DFrameskip;
 bool CanSkipFrameSafely();
 void StartFrame();
 void FinishFrame(u32 lines);

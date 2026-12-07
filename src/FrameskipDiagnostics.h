@@ -11,6 +11,8 @@ using Clock = std::chrono::steady_clock;
 
 inline std::atomic<bool> Enabled{false};
 inline unsigned Avoided2DLines = 0;
+inline unsigned Skipped3DFrames = 0;
+inline unsigned Blocked3DFrames = 0;
 inline std::atomic<std::int64_t> Render2DNs{0};
 inline std::atomic<std::int64_t> Render3DNs{0};
 

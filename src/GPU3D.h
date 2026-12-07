@@ -124,6 +124,7 @@ void RestartFrame();
 
 void SetRenderXPos(u16 xpos);
 u32* GetLine(int line);
+void DiscardLine(int line);
 
 void WriteToGXFIFO(u32 val);
 
@@ -159,6 +160,8 @@ public:
     virtual void RenderFrame() = 0;
     virtual void RestartFrame() {};
     virtual u32* GetLine(int line) = 0;
+    virtual void DiscardLine(int line) { GetLine(line); }
+    virtual void SyncRenderState() {}
 };
 
 extern int Renderer;

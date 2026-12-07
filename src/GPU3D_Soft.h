@@ -40,6 +40,8 @@ public:
     virtual void RenderFrame() override;
     virtual void RestartFrame() override;
     virtual u32* GetLine(int line) override;
+    void DiscardLine(int line) override;
+    void SyncRenderState() override;
 
     void SetupRenderThread();
     void StopRenderThread();
@@ -471,6 +473,9 @@ private:
     void RenderPolygons(bool threaded, Polygon** polygons, int npolys);
 
     void RenderThreadFunc();
+    void WaitForRender();
+    void StartRasterization();
+    void ResolveDeferredFrame();
 
     // buffer dimensions are 258x194 to add a offscreen 1px border
     // which simplifies edge marking tests
@@ -501,14 +506,19 @@ private:
 
     bool Enabled;
 
-    bool FrameIdentical;
+    bool FrameIdentical = false;
+    bool RasterValid = false;
+    bool FrameDeferred = false;
+    bool DiscardedLines = false;
 
     // threading
 
     bool Threaded;
     Platform::Thread* RenderThread;
     std::atomic_bool RenderThreadRunning;
-    std::atomic_bool RenderThreadRendering;
+    // Owned by the emulation thread. Each queued job posts one completion.
+    bool RenderPending = false;
+    int ReadyLines = 0;
     Platform::Semaphore* Sema_RenderStart;
     Platform::Semaphore* Sema_RenderDone;
     Platform::Semaphore* Sema_ScanlineCount;

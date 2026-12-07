@@ -37,6 +37,7 @@ void SoftRenderer::StopRenderThread()
 {
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
+        WaitForRender();
         RenderThreadRunning = false;
         Platform::Semaphore_Post(Sema_RenderStart);
         Platform::Thread_Wait(RenderThread);
@@ -46,6 +47,7 @@ void SoftRenderer::StopRenderThread()
 
 void SoftRenderer::SetupRenderThread()
 {
+    WaitForRender();
     if (Threaded)
     {
         if (!RenderThreadRunning.load(std::memory_order_relaxed))
@@ -53,18 +55,6 @@ void SoftRenderer::SetupRenderThread()
             RenderThreadRunning = true;
             RenderThread = Platform::Thread_Create(std::bind(&SoftRenderer::RenderThreadFunc, this));
         }
-
-        // otherwise more than one frame can be queued up at once
-        Platform::Semaphore_Reset(Sema_RenderStart);
-
-        if (RenderThreadRendering)
-            Platform::Semaphore_Wait(Sema_RenderDone);
-
-        Platform::Semaphore_Reset(Sema_RenderDone);
-        Platform::Semaphore_Reset(Sema_RenderStart);
-        Platform::Semaphore_Reset(Sema_ScanlineCount);
-
-        Platform::Semaphore_Post(Sema_RenderStart);
     }
     else
     {
@@ -87,8 +77,6 @@ bool SoftRenderer::Init()
 
     Threaded = false;
     RenderThreadRunning = false;
-    RenderThreadRendering = false;
-
     return true;
 }
 
@@ -103,6 +91,9 @@ void SoftRenderer::DeInit()
 
 void SoftRenderer::Reset()
 {
+    WaitForRender();
+    FrameDeferred = false;
+    RasterValid = false;
     memset(ColorBuffer, 0, BufferSize * 2 * 4);
     memset(DepthBuffer, 0, BufferSize * 2 * 4);
     memset(AttrBuffer, 0, BufferSize * 2 * 4);
@@ -110,12 +101,19 @@ void SoftRenderer::Reset()
     PrevIsShadowMask = false;
 
     SetupRenderThread();
+    if (Threaded)
+    {
+        FrameIdentical = false;
+        StartRasterization();
+    }
 }
 
 void SoftRenderer::SetRenderSettings(GPU::RenderSettings& settings)
 {
     Threaded = settings.Soft_Threaded;
     SetupRenderThread();
+    if (Threaded && !FrameDeferred)
+        StartRasterization();
 }
 
 void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha)
@@ -1644,14 +1642,50 @@ void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
         Platform::Semaphore_Post(Sema_ScanlineCount);
 }
 
+void SoftRenderer::WaitForRender()
+{
+    if (!RenderPending) return;
+
+    Platform::Semaphore_Wait(Sema_RenderDone);
+    RenderPending = false;
+}
+
 void SoftRenderer::VCount144()
 {
-    if (RenderThreadRunning.load(std::memory_order_relaxed) && !GPU3D::AbortFrame)
-        Platform::Semaphore_Wait(Sema_RenderDone);
+    WaitForRender();
+    if (!FrameDeferred) return;
+
+    if (DiscardedLines && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Skipped3DFrames;
+    FrameDeferred = false;
+    RasterValid = FrameIdentical;
+}
+
+void SoftRenderer::ResolveDeferredFrame()
+{
+    if (!FrameDeferred) return;
+
+    if (GPU::Experimental3DFrameskip && GPU::SkipFrameDrawing &&
+        FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Blocked3DFrames;
+    FrameDeferred = false;
+    StartRasterization();
+}
+
+void SoftRenderer::SyncRenderState()
+{
+    ResolveDeferredFrame();
+    WaitForRender();
+    RasterValid = false;
 }
 
 void SoftRenderer::RenderFrame()
 {
+    WaitForRender();
+    if (FrameDeferred)
+        RasterValid = FrameIdentical;
+
+    // Keep the line-215 texture snapshot even when rasterization is deferred.
     FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     auto textureDirty = GPU::VRAMDirty_Texture.DeriveState(GPU::VRAMMap_Texture);
     auto texPalDirty = GPU::VRAMDirty_TexPal.DeriveState(GPU::VRAMMap_TexPal);
@@ -1659,10 +1693,25 @@ void SoftRenderer::RenderFrame()
     bool textureChanged = GPU::MakeVRAMFlat_TextureCoherent(textureDirty);
     bool texPalChanged = GPU::MakeVRAMFlat_TexPalCoherent(texPalDirty);
 
-    FrameIdentical = !(textureChanged || texPalChanged) && RenderFrameIdentical;
+    FrameIdentical = RasterValid && !(textureChanged || texPalChanged) && RenderFrameIdentical;
+    FrameDeferred = GPU::Experimental3DFrameskip;
+    DiscardedLines = false;
+    if (!FrameDeferred)
+    {
+        timer.Pause();
+        StartRasterization();
+        timer.Resume();
+    }
+}
 
+void SoftRenderer::StartRasterization()
+{
+    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
+        Platform::Semaphore_Reset(Sema_ScanlineCount);
+        ReadyLines = 0;
+        RenderPending = true;
         Platform::Semaphore_Post(Sema_RenderStart);
     }
     else if (!FrameIdentical)
@@ -1670,11 +1719,16 @@ void SoftRenderer::RenderFrame()
         ClearBuffers();
         RenderPolygons(false, &RenderPolygonRAM[0], RenderNumPolygons);
     }
+    RasterValid = true;
 }
 
 void SoftRenderer::RestartFrame()
 {
-    SetupRenderThread();
+    // A VCount write may leave unread scanline tokens. Keep any prepared
+    // frame for the next screen, or restart the regular threaded renderer.
+    WaitForRender();
+    if (Threaded && !FrameDeferred)
+        StartRasterization();
 }
 
 void SoftRenderer::RenderThreadFunc()
@@ -1684,7 +1738,6 @@ void SoftRenderer::RenderThreadFunc()
         Platform::Semaphore_Wait(Sema_RenderStart);
         if (!RenderThreadRunning) return;
 
-        RenderThreadRendering = true;
         if (FrameIdentical)
         {
             Platform::Semaphore_Post(Sema_ScanlineCount, 192);
@@ -1697,16 +1750,28 @@ void SoftRenderer::RenderThreadFunc()
         }
 
         Platform::Semaphore_Post(Sema_RenderDone);
-        RenderThreadRendering = false;
     }
+}
+
+void SoftRenderer::DiscardLine(int line)
+{
+    if (FrameDeferred && GPU::Experimental3DFrameskip && GPU::CanSkipFrameSafely())
+    {
+        DiscardedLines = true;
+        return;
+    }
+    GetLine(line);
 }
 
 u32* SoftRenderer::GetLine(int line)
 {
-    if (RenderThreadRunning.load(std::memory_order_relaxed))
+    ResolveDeferredFrame();
+    // If capture or FIFO use appears after earlier discarded lines, catch up
+    // to the requested line before exposing the pixels to the 2D renderer.
+    while (RenderPending && line < 192 && ReadyLines <= line)
     {
-        if (line < 192)
-            Platform::Semaphore_Wait(Sema_ScanlineCount);
+        Platform::Semaphore_Wait(Sema_ScanlineCount);
+        ++ReadyLines;
     }
 
     return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];

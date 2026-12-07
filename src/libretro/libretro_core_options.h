@@ -191,6 +191,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
+      "melonds_experimental_3d_frameskip", "Experimental 3D Frameskip", NULL,
+      "Skip software 3D rasterization on discarded frames when display capture and FIFO use permit it.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
       "melonds_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
       "Log frameskip counts and emulation and rendering times to the terminal once per second.",
       NULL, "video",
