@@ -14,7 +14,7 @@
 #endif
 static const char *mode;
 static const char *directory;
-static bool threaded, neon, safe, experiment, diagnostics, simd;
+static bool threaded, neon, safe, experiment, diagnostics, simd, lifecycle, jit;
 static unsigned capture;
 static unsigned frame_number, options_seen;
 static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
@@ -68,7 +68,8 @@ static bool environment(unsigned command, void *data)
     case RETRO_ENVIRONMENT_GET_VARIABLE:
     {
         struct retro_variable *v = data;
-        if (!strcmp(v->key, "melonds_frameskip")) v->value = mode;
+        if (!strcmp(v->key, "melonds_jit_enable") && jit) v->value = "enabled";
+        else if (!strcmp(v->key, "melonds_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = "2";
         else if (!strcmp(v->key, "melonds_boot_directly")) v->value = "enabled";
@@ -101,6 +102,7 @@ static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size)
 
 static void video(const void *pixels, unsigned width, unsigned height, size_t pitch)
 {
+    if (lifecycle && !pixels) return;
     assert(pixels && width == 256 && height == 384);
     video_hash[frame_number] = hash_bytes(0, pixels, pitch * height);
 }
@@ -212,6 +214,8 @@ int main(int argc, char **argv)
     neon = atoi(argv[5]);
     capture = atoi(argv[6]);
     safe = atoi(argv[7]);
+    lifecycle = getenv("MELONDS_TEST_CYCLES") != NULL;
+    jit = getenv("MELONDS_TEST_JIT") != NULL;
     diagnostics = argc >= 9;
     simd = argc == 10 && atoi(argv[9]);
     experiment = diagnostics && atoi(argv[8]);
@@ -232,14 +236,16 @@ int main(int argc, char **argv)
     LOAD(deinit);
     LOAD(load_game);
     LOAD(unload_game);
+    LOAD(load_game_special);
+    LOAD(reset);
     LOAD(run);
     LOAD(get_memory_data);
 #undef LOAD
 
     set_environment(environment);
-    assert((options_seen & 55) == 55);
+    if (!lifecycle) assert((options_seen & 55) == 55);
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    assert(options_seen & 8);
+    if (!lifecycle) assert(options_seen & 8);
 #else
     assert(!(options_seen & 8));
 #endif
@@ -247,9 +253,70 @@ int main(int argc, char **argv)
     set_audio_sample_batch(audio);
     set_input_poll(input_poll);
     set_input_state(input_state);
-    init();
     static uint8_t rom[0x20000];
     make_rom(rom);
+    if (lifecycle)
+    {
+        const char *path = getenv("MELONDS_TEST_ROM");
+        const char *baseline = getenv("MELONDS_TEST_ORIGINAL");
+        int cycles = atoi(getenv("MELONDS_TEST_CYCLES"));
+        assert(cycles > 0);
+        for (int cycle = 0; cycle < cycles; ++cycle)
+        {
+            set_environment(environment);
+            init();
+            if (!baseline)
+            {
+                const struct retro_game_info truncated = {"short.nds", rom, 8, NULL};
+                assert(!load_game(&truncated));
+                assert(!load_game_special(1, &truncated, 1));
+            }
+
+            FILE *file = path ? fopen(path, "rb") : NULL;
+            assert(!path || file);
+            size_t length = sizeof(rom);
+            if (file)
+            {
+                assert(fseek(file, 0, SEEK_END) == 0);
+                long file_size = ftell(file);
+                assert(file_size > 0);
+                length = (size_t)file_size;
+                rewind(file);
+            }
+            uint8_t *transient = malloc(length);
+            assert(transient);
+            if (file)
+            {
+                assert(fread(transient, 1, length, file) == length);
+                fclose(file);
+            }
+            else
+                memcpy(transient, rom, length);
+            const struct retro_game_info content = {path ? path : "frameskip.nds", transient, length, NULL};
+            assert(load_game(&content));
+            if (!baseline)
+            {
+                free(transient);
+                reset();
+            }
+            for (frame_number = 0; frame_number < FRAMES; ++frame_number)
+            {
+                audio_frames[frame_number] = 0;
+                audio_hash[frame_number] = 0;
+                video_hash[frame_number] = 0;
+                run();
+                printf("cycle %d frame %u %zu %016llx %016llx\n", cycle, frame_number,
+                       audio_frames[frame_number], (unsigned long long)audio_hash[frame_number],
+                       (unsigned long long)video_hash[frame_number]);
+            }
+            unload_game();
+            if (baseline) free(transient);
+            deinit();
+        }
+        dlclose(core);
+        return 0;
+    }
+    init();
     const struct retro_game_info game = {"frameskip.nds", rom, sizeof(rom), NULL};
     assert(load_game(&game));
     const uint32_t *counters = (const uint32_t *)((const uint8_t *)get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x1000);
