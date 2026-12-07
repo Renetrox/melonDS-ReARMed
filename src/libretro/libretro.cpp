@@ -44,9 +44,8 @@ std::string save_path;
 
 // What the game was loaded from, as NDS::Reset() wipes the cart and
 // retro_reset() has to load it again
-const void* rom_data = nullptr;
-size_t rom_size = 0;
-std::string rom_path;
+static std::vector<u8> rom_data;
+static std::string rom_path;
 
 GPU::RenderSettings video_settings;
 
@@ -413,8 +412,8 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 // is read straight into the cart
 static bool load_rom()
 {
-   if (rom_data)
-      return NDS::LoadROM((const u8*)rom_data, rom_size, save_path.c_str(), Config::DirectBoot);
+   if (!rom_data.empty())
+      return NDS::LoadROM(rom_data.data(), rom_data.size(), save_path.c_str(), Config::DirectBoot);
    return !rom_path.empty() && NDS::LoadROM(rom_path.c_str(), save_path.c_str(), Config::DirectBoot);
 }
 
@@ -971,6 +970,9 @@ void Mic_FeedNoise()
 
 static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
 {
+   if (!info || (info->data ? (!info->size || info->size > 0x80000000u) : !info->path))
+      return false;
+
    std::vector <std::string> required_roms = {"bios7.bin", "bios9.bin", "firmware.bin"};
    std::vector <std::string> missing_roms;
 
@@ -1060,11 +1062,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       return false;
 
    char game_name[256];
-   const char *ptr = path_basename(info->path);
-   if (ptr)
-      strlcpy(game_name, ptr, sizeof(game_name));
-   else
-      strlcpy(game_name, info->path, sizeof(game_name));
+   strlcpy(game_name, info->path && *info->path ? path_basename(info->path) : "content", sizeof(game_name));
    path_remove_extension(game_name);
 
    save_path = std::string(retro_saves_directory) + std::string(1, PLATFORM_DIR_SEPERATOR) + std::string(game_name) + ".sav";
@@ -1074,13 +1072,16 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
    SPU::SetInterpolation(Config::AudioInterp);
    NDS::SetConsoleType(Config::ConsoleType);
    Frontend::LoadBIOS();
-   rom_data = info->data;
-   rom_size = info->size;
+   if (info->data)
+   {
+      const auto *data = static_cast<const u8*>(info->data);
+      rom_data.assign(data, data + info->size);
+   }
    rom_path = info->path ? info->path : "";
    if (!load_rom())
    {
       log_cb(RETRO_LOG_ERROR, "Couldn't load %s\n", rom_path.c_str());
-      NDS::DeInit();
+      retro_unload_game();
       return false;
    }
    
@@ -1088,11 +1089,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
    {
       char gba_game_name[256];
       std::string gba_save_path;
-      const char *ptr = path_basename(info[1].path);
-      if (ptr)
-         strlcpy(gba_game_name, ptr, sizeof(gba_game_name));
-      else
-         strlcpy(gba_game_name, info[1].path, sizeof(gba_game_name));
+      strlcpy(gba_game_name, info[1].path && *info[1].path ? path_basename(info[1].path) : "slot2", sizeof(gba_game_name));
       path_remove_extension(gba_game_name);
 
       gba_save_path = std::string(retro_saves_directory) + std::string(1, PLATFORM_DIR_SEPERATOR) + std::string(gba_game_name) + ".srm";
@@ -1105,7 +1102,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       if (!gba_loaded)
       {
          log_cb(RETRO_LOG_ERROR, "Couldn't load %s\n", info[1].path ? info[1].path : gba_game_name);
-         NDS::DeInit();
+         retro_unload_game();
          return false;
       }
    }
@@ -1121,6 +1118,8 @@ bool retro_load_game(const struct retro_game_info *info)
 void retro_unload_game(void)
 {
    NDS::DeInit();
+   std::vector<u8>().swap(rom_data);
+   rom_path.clear();
 }
 
 unsigned retro_get_region(void)
@@ -1130,7 +1129,7 @@ unsigned retro_get_region(void)
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num)
 {
-   return _handle_load_game(type, info);
+   return type == SLOT_1_2_BOOT && num == 2 && _handle_load_game(type, info);
 }
 
 #define MAX_SERIALIZE_TEST_SIZE 16 * 1024 * 1024 // The current savestate is around 7MiB so 16MiB should be enough for now
