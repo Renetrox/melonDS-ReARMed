@@ -1201,9 +1201,11 @@ bool retro_unserialize(const void *data, size_t size)
 {
    if (NDS::ConsoleType == 0)
    {
-      Savestate* savestate = new Savestate((void*)data, size, false);
-      NDS::DoSavestate(savestate);
-      delete savestate;
+      if (!data || size < 16)
+         return false;
+      Savestate savestate(const_cast<void*>(data), size, false);
+      if (savestate.Error || !NDS::DoSavestate(&savestate) || savestate.Error)
+         return false;
       reset_frameskip();
 
       return true;

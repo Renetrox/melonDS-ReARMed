@@ -162,9 +162,7 @@ Savestate::Savestate(const char* filename, bool save)
 
 Savestate::~Savestate()
 {
-    if (Error) return;
-
-    if (Saving)
+    if (!Error && Saving)
     {
         if (CurSection != 0xFFFFFFFF)
         {

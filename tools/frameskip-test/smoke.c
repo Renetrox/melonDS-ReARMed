@@ -242,6 +242,7 @@ int main(int argc, char **argv)
     LOAD(reset);
     LOAD(serialize_size);
     LOAD(serialize);
+    LOAD(unserialize);
     LOAD(run);
     LOAD(get_memory_data);
 #undef LOAD
@@ -336,6 +337,8 @@ int main(int argc, char **argv)
             void *state = malloc(size);
             assert(size && state && serialize(state, size));
             free(state);
+            const uint8_t invalid[16] = {0};
+            assert(!unserialize(invalid, sizeof(invalid)));
         }
         arm9_counter[frame_number] = counters[0];
         arm7_counter[frame_number] = counters[1];
