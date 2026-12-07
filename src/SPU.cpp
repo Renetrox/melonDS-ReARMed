@@ -546,7 +546,7 @@ s32 Channel::Run()
         }
     }
 
-    val <<= VolumeShift;
+    val *= 1 << VolumeShift;
     val *= Volume;
     return val;
 }
