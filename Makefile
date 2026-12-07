@@ -489,7 +489,10 @@ endif
 ifeq ($(DEBUG), 1)
    CXXFLAGS += -O0 -g
 else
-   CXXFLAGS += -O3 -fno-tree-vectorize # -DNDEBUG
+   CXXFLAGS += -O3
+   ifneq ($(AUTO_VECTORIZE),1)
+      CXXFLAGS += -fno-tree-vectorize
+   endif
 endif
 
 include Makefile.common
@@ -533,6 +536,15 @@ else
 endif
 
 all: $(TARGET)
+
+ifeq ($(RASTERIZER_PROFILE),1)
+src/GPU3D_Soft.o: CXXFLAGS += -g -fno-omit-frame-pointer -DRASTERIZER_PROFILE
+endif
+
+ifeq ($(RASTERIZER_VERIFY),1)
+src/GPU3D_Soft.o: CXXFLAGS += -DRASTERIZER_VERIFY
+endif
+
 
 $(TARGET): $(OBJECTS)
 ifeq ($(STATIC_LINKING), 1)
