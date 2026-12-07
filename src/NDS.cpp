@@ -214,6 +214,8 @@ bool Init()
 
 void DeInit()
 {
+    GPU::DeInit();
+
 #ifdef JIT_ENABLED
     ARMJIT::DeInit();
 #else
@@ -234,7 +236,6 @@ void DeInit()
     NDSCart_SRAMManager::DeInit();
     NDSCart::DeInit();
     GBACart::DeInit();
-    GPU::DeInit();
     SPU::DeInit();
     SPI::DeInit();
     RTC::DeInit();

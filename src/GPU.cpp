@@ -158,6 +158,7 @@ bool Init()
 
 void DeInit()
 {
+    DeInitRenderer();
     GPU2D_Renderer.reset();
     GPU3D::DeInit();
 
@@ -413,11 +414,16 @@ void InitRenderer(int renderer)
 
 void DeInitRenderer()
 {
-    GPU3D::CurrentRenderer->DeInit();
+    if (GPU3D::CurrentRenderer)
+    {
+        GPU3D::CurrentRenderer->DeInit();
+        GPU3D::CurrentRenderer.reset();
+    }
 #ifdef OGLRENDERER_ENABLED
-    if (Renderer == 1)
+    if (CurGLCompositor)
     {
         CurGLCompositor->DeInit();
+        CurGLCompositor.reset();
     }
 #endif
 }
