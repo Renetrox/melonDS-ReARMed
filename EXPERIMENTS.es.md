@@ -62,3 +62,49 @@ Para probar el rasterizado diferido, añade un argumento final `0` o `1`. Esto a
 La comparación pasó en x86_64 y en AArch64 bajo QEMU, con y sin hilo de renderizado. En los seis casos por arquitectura (sin captura, captura en VBlank y captura tardía, cada uno con las dos configuraciones de hilo), las líneas `frame` coincidieron al cambiar la opción 3D. Sin captura se omitieron siete rasterizados de los once cuadros registrados. La captura en VBlank con modo seguro vetó el frameskip. La captura tardía con modo seguro desactivado permitió las omisiones 2D y activó a tiempo el rasterizado 3D.
 
 El trabajo aplazado llega más tarde al hilo en cuadros visibles y puede reducir su solapamiento con la emulación. Adaptive puede cambiar de cadencia según el coste del siguiente cuadro completo. Las escrituras inusuales a VCOUNT, el estado de vídeo al cargar partidas, los flujos de captura comerciales y el rendimiento en RetroArch sobre hardware ARM64 requieren pruebas de juego. El contenido de los búferes del rasterizador sigue siendo transitorio y el formato de savestate se conserva.
+
+## SIMD del rasterizador 3D
+
+La rama `test/simd-rasterizer` parte de `test/frameskip-3d` en `4003462` y sigue las prioridades de [Rasterizer-Optimization.md](../Rasterizer-Optimization.md). En Libretro, **Experimental SIMD Rasterizer** está en **Video**, con valor inicial **Disabled**. Se aplica al rasterizador por software con NEON en AArch64 y SSE2 en x86_64, independientemente de Frameskip y Experimental ARM64 NEON. El rasterizador lee la opción al iniciar un borrado, antes de procesar las filas del cuadro.
+
+El fondo uniforme escribe cuatro píxeles contiguos por iteración en los planos superiores de color, profundidad y atributos. El suavizado procesa cuatro píxeles contiguos después del marcado de bordes y la niebla. Los productos por canal caben en 16 bits y mantienen el desplazamiento entero original. La cobertura cero copia el píxel inferior, la cobertura máxima preserva el superior, y con alfa inferior cero se conserva su RGB mientras se interpola el alfa. Los fondos de VRAM, los bordes del búfer, la niebla, la interpolación en perspectiva, los tests complejos de profundidad y las sombras siguen sus rutas escalares.
+
+### Compilaciones y diagnóstico
+
+Compila en árboles limpios separados para evitar reutilizar objetos con opciones distintas. GCC activa la vectorización automática a `-O3`; la compilación de referencia la desactiva explícitamente.
+
+| Variante | Opciones adicionales de Make |
+| --- | --- |
+| Referencia | `AUTO_VECTORIZE=0` (valor implícito) |
+| Vectorización automática | `AUTO_VECTORIZE=1` |
+| Muestreo por etapa | `RASTERIZER_PROFILE=1`, combinable con cualquiera de las variantes |
+| Comprobaciones durante el renderizado | `RASTERIZER_VERIFY=1`, para pruebas de equivalencia |
+
+Usa `make -j2` en x86_64. En compilación cruzada usa también `ARCH=arm64 CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++`. En cada compilación se puede alternar la opción de Libretro para comparar los intrínsecos con la ruta en C++. Para aislar el efecto de la vectorización automática, mantén la opción de Libretro desactivada en ambas compilaciones.
+
+El modo de muestreo conserva un símbolo independiente para `ClearBuffers`, `RenderPolygonScanline`, `RenderPixel`, `TextureLookup` y `ScanlineFinalPass`. No lee el reloj dentro de los bucles de píxeles. En Linux con acceso a eventos de rendimiento, ejecuta una escena con polígonos texturizados y recoge muestras de CPU con:
+
+```sh
+perf record -e cpu-clock -F 997 --call-graph dwarf -- retroarch -L ./melonds_libretro.so escena.nds
+perf report --stdio --no-children --percent-limit 0 |
+  grep -E 'ClearBuffers|RenderPolygonScanline|RenderPixel|TextureLookup|ScanlineFinalPass'
+```
+
+`--no-children` muestra el coste propio de cada etapa sin atribuir el mismo tiempo al sombreado y a su llamada de textura. Usa también el árbol de llamadas si necesitas el coste acumulado. Los símbolos sin muestras requieren una ejecución más larga o una escena que use esa etapa. El modo de muestreo impide que el compilador integre esas cinco funciones en sus llamadas. Para comparar tiempo total, usa compilaciones normales con las mismas opciones y la misma escena.
+
+### Equivalencia
+
+`make -j2 rasterizer-test` genera `build/rasterizer-test`. Compara ambos planos completos de color, profundidad y atributos con datos deterministas, bordes, todas las coberturas y alfas inferiores, marcado de bordes y niebla RGB o de alfa. Con `RASTERIZER_VERIFY=1` el núcleo verifica cada fila SIMD de borrado y suavizado durante la ejecución; esta variante añade trabajo y se usa solo para validación.
+
+La sonda Libretro acepta un segundo argumento opcional al final, después de Experimental 3D Frameskip, para alternar SIMD. Compara las líneas `frame` para comprobar vídeo, audio, contadores de las CPU y píxeles leídos de la captura.
+
+```sh
+cc -Wall -Wextra -Werror -I src/libretro/libretro-common/include \
+  tools/frameskip-test/smoke.c -ldl -o /tmp/melonds-smoke
+system_dir=$(mktemp -d)
+for simd in 0 1; do
+  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" fixed 1 0 2 0 1 "$simd" |
+    sed -n '/^frame /p' > "/tmp/melonds-simd-$simd"
+done
+diff -u /tmp/melonds-simd-0 /tmp/melonds-simd-1
+```
