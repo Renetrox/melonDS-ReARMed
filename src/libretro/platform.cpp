@@ -189,10 +189,12 @@ namespace Platform
       return true;
    }
 
+   #if HAVE_THREADS
    struct Thread
    {
       sthread_t* handle;
    };
+   #endif
 
    void Thread_Free(Thread *thread)
    {
