@@ -1134,7 +1134,11 @@ unsigned retro_get_region(void)
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num)
 {
-   return type == SLOT_1_2_BOOT && num == 2 && _handle_load_game(type, info);
+   if (type != SLOT_1_2_BOOT || num != 2 || !info)
+      return false;
+   if (info[1].data && (info[1].size < 0xC0 || info[1].size > 0x2000000))
+      return false;
+   return _handle_load_game(type, info);
 }
 
 #define MAX_SERIALIZE_TEST_SIZE 16 * 1024 * 1024 // The current savestate is around 7MiB so 16MiB should be enough for now

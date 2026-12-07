@@ -751,13 +751,15 @@ bool LoadROM(const char* path, const char* sram)
         return false;
     }
 
-    if (CartInserted)
+    const long length = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (length < 0xC0 || length > 0x2000000 || fseek(f, 0, SEEK_SET) != 0)
     {
-        Reset();
+        fclose(f);
+        return false;
     }
 
-    fseek(f, 0, SEEK_END);
-    u32 len = (u32)ftell(f);
+    if (CartInserted) Eject();
+    const u32 len = u32(length);
 
     CartROMSize = 0x200;
     while (CartROMSize < len)
@@ -765,9 +767,13 @@ bool LoadROM(const char* path, const char* sram)
 
     CartROM = new u8[CartROMSize];
     memset(CartROM, 0, CartROMSize);
-    fseek(f, 0, SEEK_SET);
-    fread(CartROM, 1, len, f);
+    const bool read = fread(CartROM, 1, len, f) == len;
     fclose(f);
+    if (!read)
+    {
+        Eject();
+        return false;
+    }
 
     LoadROMCommon(sram);
 
@@ -776,11 +782,14 @@ bool LoadROM(const char* path, const char* sram)
 
 bool LoadROM(const u8* romdata, u32 filelength, const char *sram)
 {
+    if (!romdata || filelength < 0xC0 || filelength > 0x2000000) return false;
+    if (CartInserted) Eject();
+
     CartROMSize = 0x200;
     while (CartROMSize < filelength)
         CartROMSize <<= 1;
 
-    CartROM = new u8[CartROMSize];
+    CartROM = new u8[CartROMSize]();
     memcpy(CartROM, romdata, filelength);
 
     LoadROMCommon(sram);
