@@ -9,10 +9,12 @@
 
 #include "libretro.h"
 
+#ifndef FRAMES
 #define FRAMES 12
+#endif
 static const char *mode;
 static const char *directory;
-static bool threaded, neon, safe, experiment, diagnostics;
+static bool threaded, neon, safe, experiment, diagnostics, simd;
 static unsigned capture;
 static unsigned frame_number, options_seen;
 static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
@@ -50,6 +52,11 @@ static bool environment(unsigned command, void *data)
                 assert(!strcmp(def->default_value, "disabled"));
                 options_seen |= 16;
             }
+            if (!strcmp(def->key, "melonds_experimental_simd_rasterizer"))
+            {
+                assert(!strcmp(def->default_value, "disabled"));
+                options_seen |= 32;
+            }
             if (!strcmp(def->key, "melonds_experimental_neon"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
@@ -68,6 +75,7 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_experimental_neon")) v->value = neon ? "enabled" : "disabled";
         else return false;
         return true;
@@ -193,9 +201,9 @@ static void make_rom(uint8_t *rom)
 
 int main(int argc, char **argv)
 {
-    if (argc != 8 && argc != 9)
+    if (argc < 8 || argc > 10)
     {
-        fprintf(stderr, "Usage: %s CORE SYSTEM_DIRECTORY MODE THREADED NEON CAPTURE SAFE [EXPERIMENTAL_3D]\n", argv[0]);
+        fprintf(stderr, "Usage: %s CORE SYSTEM_DIRECTORY MODE THREADED NEON CAPTURE SAFE [EXPERIMENTAL_3D [SIMD]]\n", argv[0]);
         return 2;
     }
     directory = argv[2];
@@ -204,7 +212,8 @@ int main(int argc, char **argv)
     neon = atoi(argv[5]);
     capture = atoi(argv[6]);
     safe = atoi(argv[7]);
-    diagnostics = argc == 9;
+    diagnostics = argc >= 9;
+    simd = argc == 10 && atoi(argv[9]);
     experiment = diagnostics && atoi(argv[8]);
 
     void *core = dlopen(argv[1], RTLD_NOW);
@@ -228,7 +237,7 @@ int main(int argc, char **argv)
 #undef LOAD
 
     set_environment(environment);
-    assert((options_seen & 23) == 23);
+    assert((options_seen & 55) == 55);
 #if defined(__aarch64__) && defined(__ARM_NEON)
     assert(options_seen & 8);
 #else

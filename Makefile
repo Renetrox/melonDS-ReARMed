@@ -537,6 +537,7 @@ endif
 
 all: $(TARGET)
 
+src/GPU3D_Soft.o: src/GPU3D_Soft.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
 
 ifeq ($(RASTERIZER_PROFILE),1)
@@ -564,7 +565,16 @@ endif
 %.o: %.S
 	$(CC) $(CFLAGS) $(fpic) -x assembler-with-cpp $(ASFLAGS) -c $(OBJOUT)$@ $<
 
+rasterizer-test: build/rasterizer-test
+
+build/rasterizer-test: $(OBJECTS) tools/rasterizer-test/equivalence.o
+	mkdir -p $(@D)
+	$(CXX) -o $@ $^ $(LDFLAGS) $(LIBS)
+
+tools/rasterizer-test/equivalence.o: src/GPU3D_RasterSIMD.h src/GPU3D_Soft.h
+
 clean:
+	rm -f build/rasterizer-test tools/rasterizer-test/equivalence.o
 	rm -f $(OBJECTS) $(TARGET)
 
-.PHONY: clean
+.PHONY: clean rasterizer-test
