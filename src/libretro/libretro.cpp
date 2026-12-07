@@ -15,6 +15,7 @@
 #include "NDS.h"
 #include "NDSCart_SRAMManager.h"
 #include "GPU.h"
+#include "GPU2D_Soft.h"
 #include "SPU.h"
 #include "version.h"
 #include "frontend/FrontendUtil.h"
@@ -393,6 +394,12 @@ static void check_variables(bool init)
    frameskip_mode = mode;
    frameskip_limit = limit;
    frameskip_safe = safe;
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+   var = {"melonds_experimental_neon", nullptr};
+   GPU2D::UseExperimentalNEON = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+      var.value && !strcmp(var.value, "enabled");
+#endif
 
 
 #ifdef HAVE_OPENGL

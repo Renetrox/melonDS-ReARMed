@@ -190,6 +190,15 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
       "enabled"
    },
+#if defined(__aarch64__) && defined(__ARM_NEON)
+   {
+      "melonds_experimental_neon", "Experimental ARM64 NEON", NULL,
+      "Vectorize software framebuffer conversion and master brightness on AArch64.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
+#endif
 #ifdef HAVE_THREADS
    {
       "melonds_threaded_renderer",

@@ -23,6 +23,10 @@
 namespace GPU2D
 {
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+extern bool UseExperimentalNEON;
+#endif
+
 class SoftRenderer : public Renderer2D
 {
 public:

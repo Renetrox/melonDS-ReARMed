@@ -19,8 +19,47 @@
 #include "GPU2D_Soft.h"
 #include "GPU.h"
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace GPU2D
 {
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+bool UseExperimentalNEON = false;
+
+static void FinishScanlineNEON(u32* pixels, u32 brightnessMode, u32 factor)
+{
+    const uint32x4_t rgb = vdupq_n_u32(0x003F3F3F);
+    const uint32x4_t rb = vdupq_n_u32(0x003F003F);
+    const uint32x4_t g = vdupq_n_u32(0x00003F00);
+    for (unsigned i = 0; i < 256; i += 4)
+    {
+        uint32x4_t color = vandq_u32(vld1q_u32(pixels + i), rgb);
+        if (brightnessMode == 1)
+        {
+            uint32x4_t remaining = vsubq_u32(rgb, color);
+            uint32x4_t drb = vshrq_n_u32(vmulq_n_u32(vandq_u32(remaining, rb), factor), 4);
+            uint32x4_t dg = vshrq_n_u32(vmulq_n_u32(vandq_u32(remaining, g), factor), 4);
+            color = vaddq_u32(color, vorrq_u32(vandq_u32(drb, rb), vandq_u32(dg, g)));
+        }
+        else if (brightnessMode == 2)
+        {
+            uint32x4_t drb = vshrq_n_u32(vmulq_n_u32(vandq_u32(color, rb), factor), 4);
+            uint32x4_t dg = vshrq_n_u32(vmulq_n_u32(vandq_u32(color, g), factor), 4);
+            color = vsubq_u32(color, vorrq_u32(vandq_u32(drb, rb), vandq_u32(dg, g)));
+        }
+
+        uint32x4_t red = vandq_u32(vshlq_n_u32(color, 18), vdupq_n_u32(0x00FC0000));
+        uint32x4_t green = vandq_u32(vshlq_n_u32(color, 2), vdupq_n_u32(0x0000FC00));
+        uint32x4_t blue = vandq_u32(vshrq_n_u32(color, 14), vdupq_n_u32(0x000000FC));
+        color = vorrq_u32(vorrq_u32(red, green), blue);
+        color = vorrq_u32(color, vshrq_n_u32(vandq_u32(color, vdupq_n_u32(0x00C0C0C0)), 6));
+        vst1q_u32(pixels + i, vorrq_u32(color, vdupq_n_u32(0xFF000000)));
+    }
+}
+#endif
 
 SoftRenderer::SoftRenderer()
     : Renderer2D()
@@ -340,6 +379,16 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         dst[256*3] = masterBrightness | (CurUnit->DispCnt & 0x30000);
         return;
     }
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    if (UseExperimentalNEON)
+    {
+        u32 factor = masterBrightness & 0x1F;
+        if (factor > 16) factor = 16;
+        FinishScanlineNEON(dst, dispmode ? masterBrightness >> 14 : 0, factor);
+        return;
+    }
+#endif
 
     // master brightness
     if (dispmode != 0)
