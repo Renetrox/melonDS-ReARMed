@@ -63,11 +63,11 @@ void DeInit()
         FlushThreadRunning = false;
         Platform::Thread_Wait(FlushThread);
         Platform::Thread_Free(FlushThread);
-        FlushSecondaryBuffer();
     }
 #endif
 
-    if (SecondaryBuffer) delete SecondaryBuffer;
+    FlushSecondaryBuffer();
+    delete[] SecondaryBuffer;
     SecondaryBuffer = NULL;
 
     Platform::Mutex_Free(SecondaryBufferLock);
@@ -88,7 +88,7 @@ void Setup(const char* path, u8* buffer, u32 length)
     Buffer = buffer;
     Length = length;
 
-    if(SecondaryBuffer) delete SecondaryBuffer; // Delete secondary buffer, there might be previous state.
+    delete[] SecondaryBuffer;
 
     SecondaryBuffer = new u8[length];
     SecondaryBufferLength = length;
