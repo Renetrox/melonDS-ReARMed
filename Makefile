@@ -537,7 +537,7 @@ endif
 
 all: $(TARGET)
 
-src/GPU3D_Soft.o: src/GPU3D_Soft.h
+src/GPU.o src/GPU3D_Soft.o: src/GPU3D_Soft.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
 
 ifeq ($(RASTERIZER_PROFILE),1)
@@ -547,7 +547,6 @@ endif
 ifeq ($(RASTERIZER_VERIFY),1)
 src/GPU3D_Soft.o: CXXFLAGS += -DRASTERIZER_VERIFY
 endif
-
 
 $(TARGET): $(OBJECTS)
 ifeq ($(STATIC_LINKING), 1)
