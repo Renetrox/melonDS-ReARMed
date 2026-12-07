@@ -178,6 +178,33 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
     int n3dline = line;
     line = GPU::VCount;
 
+    const bool accelerated = GPU3D::CurrentRenderer->Accelerated;
+    const bool forceblank = line > 192 || (unit->Num && !unit->Enabled);
+    const bool needsCapture = !unit->Num &&
+        (unit->CaptureLatch || (line == 0 && (unit->CaptureCnt & (1u << 31))));
+
+    if (GPU::SkipFrameDrawing && !accelerated && !needsCapture)
+    {
+        // Consume the software 3D line token even when 2D discards its pixels.
+        if (!unit->Num)
+            GPU3D::GetLine(n3dline);
+
+        if (!forceblank)
+        {
+            if (!(unit->DispCnt & (1u << 7)))
+            {
+                const u32 mode = unit->DispCnt & 7;
+                if ((unit->DispCnt & 0x0400) && (mode == 2 || (mode >= 4 && mode <= 6)))
+                    AdvanceAffineBG(0);
+                if ((unit->DispCnt & 0x0800) && mode >= 1 && mode <= 5)
+                    AdvanceAffineBG(1);
+                AdvanceBGMosaic();
+            }
+            unit->UpdateMosaicCounters(line);
+        }
+        return;
+    }
+
     if (CurUnit->Num == 0)
     {
         auto bgDirty = GPU::VRAMDirty_ABG.DeriveState(GPU::VRAMMap_ABG);
@@ -196,16 +223,6 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         auto objExtPalDirty = GPU::VRAMDirty_BOBJExtPal.DeriveState(&GPU::VRAMMap_BOBJExtPal);
         GPU::MakeVRAMFlat_BOBJExtPalCoherent(objExtPalDirty);
     }
-
-    bool forceblank = false;
-
-    // scanlines that end up outside of the GPU drawing range
-    // (as a result of writing to VCount) are filled white
-    if (line > 192) forceblank = true;
-
-    // GPU B can be completely disabled by POWCNT1
-    // oddly that's not the case for GPU A
-    if (CurUnit->Num && !CurUnit->Enabled) forceblank = true;
 
     if (line == 0 && CurUnit->CaptureCnt & (1 << 31) && !forceblank)
         CurUnit->CaptureLatch = true;
@@ -903,6 +920,17 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
         }
     }
 
+    AdvanceBGMosaic();
+}
+
+void SoftRenderer::AdvanceAffineBG(unsigned index)
+{
+    CurUnit->BGXRefInternal[index] += CurUnit->BGRotB[index];
+    CurUnit->BGYRefInternal[index] += CurUnit->BGRotD[index];
+}
+
+void SoftRenderer::AdvanceBGMosaic()
+{
     if (CurUnit->BGMosaicY >= CurUnit->BGMosaicYMax)
     {
         CurUnit->BGMosaicY = 0;
@@ -1234,8 +1262,7 @@ void SoftRenderer::DrawBG_Affine(u32 line, u32 bgnum)
         rotY += rotC;
     }
 
-    CurUnit->BGXRefInternal[bgnum-2] += rotB;
-    CurUnit->BGYRefInternal[bgnum-2] += rotD;
+    AdvanceAffineBG(bgnum-2);
 }
 
 template<bool mosaic, SoftRenderer::DrawPixel drawPixel>
@@ -1455,8 +1482,7 @@ void SoftRenderer::DrawBG_Extended(u32 line, u32 bgnum)
         }
     }
 
-    CurUnit->BGXRefInternal[bgnum-2] += rotB;
-    CurUnit->BGYRefInternal[bgnum-2] += rotD;
+    AdvanceAffineBG(bgnum-2);
 }
 
 template<bool mosaic, SoftRenderer::DrawPixel drawPixel>
@@ -1549,8 +1575,7 @@ void SoftRenderer::DrawBG_Large(u32 line) // BG is always BG2
         rotY += rotC;
     }
 
-    CurUnit->BGXRefInternal[0] += rotB;
-    CurUnit->BGYRefInternal[0] += rotD;
+    AdvanceAffineBG(0);
 }
 
 // OBJ line buffer:

@@ -612,6 +612,8 @@ void WriteOAM(u32 addr, T val)
 
 void SetPowerCnt(u32 val);
 
+extern bool SkipFrameDrawing;
+bool CanSkipFrameSafely();
 void StartFrame();
 void FinishFrame(u32 lines);
 void StartScanline(u32 line);

@@ -1001,6 +1001,14 @@ void DisplayFIFO(u32 x)
         GPU2D_A.SampleFIFO(253, 3); // sample the remaining pixels
 }
 
+bool SkipFrameDrawing = false;
+
+bool CanSkipFrameSafely()
+{
+    return !(GPU2D_A.CaptureCnt & (1u << 31)) && !GPU2D_A.CaptureLatch
+        && !GPU2D_A.UsesFIFO() && !NDS::DMAsInMode(0, 0x04);
+}
+
 void StartFrame()
 {
     // only run the display FIFO if needed:
@@ -1057,8 +1065,11 @@ void StartHBlank(u32 line)
 
 void FinishFrame(u32 lines)
 {
-    FrontBuffer = FrontBuffer ? 0 : 1;
-    AssignFramebuffers();
+    if (!SkipFrameDrawing)
+    {
+        FrontBuffer = FrontBuffer ? 0 : 1;
+        AssignFramebuffers();
+    }
 
     TotalScanlines = lines;
 
