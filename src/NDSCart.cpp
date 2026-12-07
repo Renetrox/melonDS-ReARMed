@@ -1539,7 +1539,22 @@ void DecryptSecureArea(u8* out)
 bool LoadROMCommon(u32 filelength, const char *sram, bool direct)
 {
     memcpy(&Header, CartROM, sizeof(Header));
-    memcpy(&Banner, CartROM + Header.BannerOffset, sizeof(Banner));
+    memset(&Banner, 0, sizeof(Banner));
+    if (Header.BannerOffset && Header.BannerOffset < filelength)
+        memcpy(&Banner, CartROM + Header.BannerOffset,
+               std::min<size_t>(sizeof(Banner), filelength - Header.BannerOffset));
+
+    const auto containsProgram = [filelength](u32 offset, u32 size)
+    {
+        return !size || (offset <= filelength && ((u64(size) + 3) & ~u64(3)) <= filelength - offset);
+    };
+    if (direct && (!containsProgram(Header.ARM9ROMOffset, Header.ARM9Size) ||
+                   !containsProgram(Header.ARM7ROMOffset, Header.ARM7Size)))
+        return false;
+    if (direct && (Header.UnitCode & 2) && (Header.DSiCryptoFlags & 1) &&
+        (!containsProgram(Header.DSiARM9iROMOffset, Header.DSiARM9iSize) ||
+         !containsProgram(Header.DSiARM7iROMOffset, Header.DSiARM7iSize)))
+        return false;
 
     printf("Game code: %.4s\n", Header.GameCode);
 
@@ -1599,6 +1614,7 @@ bool LoadROMCommon(u32 filelength, const char *sram, bool direct)
     {
         if (arm9base >= 0x4000)
         {
+            if (arm9base + 0x800 > filelength) return false;
             // reencrypt secure area if needed
             if (*(u32*)&CartROM[arm9base] == 0xE7FFDEFF && *(u32*)&CartROM[arm9base+0x10] != 0xE7FFDEFF)
             {
@@ -1675,10 +1691,14 @@ bool LoadROM(const char* path, const char* sram, bool direct)
         return false;
     }
 
+    const long length = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (length < long(sizeof(Header)) || u64(length) > 0x80000000u || fseek(f, 0, SEEK_SET) != 0)
+    {
+        fclose(f);
+        return false;
+    }
+    const u32 len = u32(length);
     NDS::Reset();
-
-    fseek(f, 0, SEEK_END);
-    u32 len = (u32)ftell(f);
 
     CartROMSize = 0x200;
     while (CartROMSize < len)
@@ -1686,16 +1706,17 @@ bool LoadROM(const char* path, const char* sram, bool direct)
 
     CartROM = new u8[CartROMSize];
     memset(CartROM, 0, CartROMSize);
-    fseek(f, 0, SEEK_SET);
-    fread(CartROM, 1, len, f);
-
+    const bool read = fread(CartROM, 1, len, f) == len;
     fclose(f);
 
-    return LoadROMCommon(len, sram, direct);
+    if (read && LoadROMCommon(len, sram, direct)) return true;
+    Reset();
+    return false;
 }
 
 bool LoadROM(const u8* romdata, u32 filelength, const char *sram, bool direct)
 {
+    if (!romdata || filelength < sizeof(Header) || filelength > 0x80000000u) return false;
     NDS::Reset();
 
     u32 len = filelength;
@@ -1707,7 +1728,9 @@ bool LoadROM(const u8* romdata, u32 filelength, const char *sram, bool direct)
     memset(CartROM, 0, CartROMSize);
     memcpy(CartROM, romdata, filelength);
 
-    return LoadROMCommon(filelength, sram, direct);
+    if (LoadROMCommon(filelength, sram, direct)) return true;
+    Reset();
+    return false;
 }
 
 void RelocateSave(const char* path, bool write)
