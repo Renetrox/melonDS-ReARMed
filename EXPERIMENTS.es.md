@@ -4,7 +4,7 @@ Rama `test/drastic-inspired-optimizations`, basada en [libretro/melonDS](https:/
 
 ## Compilación y opciones
 
-En Linux, desde este directorio, ejecuta `make -j2`. El archivo resultante es `melonds_libretro.so`. En x86_64, `make -j2 DISABLE_OPENGL=1` permite compilar sin las bibliotecas de desarrollo de OpenGL. Para cambiar de arquitectura o de variante de compilación, usa un clon limpio. Para compilación cruzada Linux AArch64 con toolchain GNU instalado, ejecuta:
+En Linux, desde este directorio, ejecuta `make -j2`. El archivo resultante es `melonds_libretro.so`. La compilación cruzada de prueba se distribuye en `build/aarch64/melonds_libretro.so`. En x86_64, `make -j2 DISABLE_OPENGL=1` permite compilar sin las bibliotecas de desarrollo de OpenGL. Para cambiar de arquitectura o de variante de compilación, usa un clon limpio. Para compilación cruzada Linux AArch64 con toolchain GNU instalado, ejecuta:
 
 ```sh
 make -j2 ARCH=arm64 CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
@@ -16,12 +16,12 @@ En RetroArch, carga el archivo mediante **Cargar núcleo**, abre contenido de Ni
 | --- | --- | --- |
 | Frameskip | Disabled | Fixed dibuja un cuadro y omite hasta el límite. Adaptive omite hasta el límite cuando el último cuadro emulado completo supera aproximadamente 16,7 ms, medidos en el núcleo antes de presentar o entregar audio. |
 | Frameskip Limit | 1 | Limita a entre 1 y 5 las omisiones consecutivas. |
-| Safe Frameskip | Enabled | Vetará la omisión cuando al comenzar el cuadro haya captura armada o activa, uso del FIFO de pantalla o DMA de ese FIFO. Solo interviene si se activa Frameskip. |
+| Safe Frameskip | Enabled | Veta la omisión cuando al comenzar el cuadro haya captura armada o activa, uso del FIFO de pantalla o DMA de ese FIFO. Solo interviene si se activa Frameskip. |
 | Experimental ARM64 NEON | Disabled | Visible en compilaciones AArch64 con NEON. Vectoriza el brillo maestro y la conversión a BGRA de las líneas que se dibujan por software. |
 
 ## Qué ejecuta un cuadro omitido
 
-El motor omite la preparación de fondos, la composición 2D y la escritura de píxeles del cuadro en las líneas prescindibles. Actualiza las referencias afines y el mosaico, mantiene la preparación de sprites y consume los avisos por línea del rasterizador 3D, incluso con el hilo de renderizado. El último framebuffer completo sigue disponible. Se conserva la secuencia de CPU ARM7 y ARM9, DMA, interrupciones, HBlank, VBlank y audio. La ruta de captura de pantalla A sigue renderizando sus líneas si la captura se arma durante un cuadro omitido.
+El motor omite la preparación de fondos, la composición 2D y la escritura de píxeles del cuadro en las líneas prescindibles. Actualiza las referencias afines, el mosaico y los bordes de ventana, mantiene la preparación de sprites y consume los avisos por línea del rasterizador 3D, incluso con el hilo de renderizado. El último framebuffer completo sigue disponible. Se conserva la secuencia de CPU ARM7 y ARM9, DMA, interrupciones, HBlank, VBlank y audio. La ruta de captura de pantalla A sigue renderizando sus líneas si la captura se arma durante un cuadro omitido.
 
 El [fork Android de melonDS con Lua](https://github.com/RicksCodes/MelonDS_Android_wLuaScript#2-fast-forward-frameskip) adelanta la decisión para omitir también el rasterizado 3D y coordina el inicio, la espera y la invalidación del resultado. Esa coordinación motivó conservar aquí la producción 3D y el consumo de sus líneas. [DeSmuME](https://github.com/TASEmulators/desmume/blob/master/desmume/src/NDSSystem.cpp) lleva la cadencia por separado de los eventos del emulador y protege la captura y las transiciones de pantalla mediante su controlador de frameskip.
 
@@ -42,6 +42,8 @@ cc -Wall -Wextra -Werror -I src/libretro/libretro-common/include \
 system_dir=$(mktemp -d)
 for mode in disabled fixed adaptive; do
   /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 0 1
+  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 1 1
+  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 1 0
 done
 ```
 

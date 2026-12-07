@@ -142,7 +142,10 @@ static void make_rom(uint8_t *rom)
         0x04000240, 0x06800000, 0x04000064,
     };
     if (capture)
+    {
         arm9[19] = 0xea000004; // branch to capture subroutine at word 25
+        arm9[24] = 0x8008;     // dim instead of brighten in this fixture
+    }
 
     // ARM7 starts a PSG tone and counts independently throughout the frame.
     const uint32_t arm7[] = {
