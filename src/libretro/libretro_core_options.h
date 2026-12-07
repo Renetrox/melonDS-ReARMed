@@ -82,7 +82,7 @@ struct retro_core_option_v2_category option_cats_us[] = {
 
 struct retro_core_option_v2_definition option_defs_us[] = {
    {
-      "melonds_console_mode",
+      "melonds_rearmed_console_mode",
       "Console Mode",
       NULL,
       NULL,
@@ -96,7 +96,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "DS"
    },
    {
-      "melonds_boot_directly",
+      "melonds_rearmed_boot_directly",
       "Boot Game Directly",
       NULL,
       "Choose if the core should boot the game directly or if it should boot to the DS menu instead (BIOS and firmware files required).",
@@ -110,7 +110,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
-      "melonds_use_fw_settings",
+      "melonds_rearmed_use_fw_settings",
       "Use Firmware Settings",
       NULL,
       "Use language and username from the DS firmware. When disabled or if firmware file was not found, the username will be provided by the Libretro frontend, if it's empty it will default to 'melonDS'.",
@@ -124,7 +124,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "melonds_language",
+      "melonds_rearmed_language",
       "Language",
       NULL,
       "Selected language will be used if 'Use Firmware Settings' is disabled or if firmware file was not found.",
@@ -142,7 +142,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "English"
    },
    {
-      "melonds_randomize_mac_address",
+      "melonds_rearmed_randomize_mac_address",
       "Randomize MAC Address",
       NULL,
       NULL,
@@ -156,7 +156,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "melonds_dsi_sdcard",
+      "melonds_rearmed_dsi_sdcard",
       "Enable DSi SD Card",
       NULL,
       NULL,
@@ -170,42 +170,42 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "melonds_frameskip", "Frameskip", NULL,
+      "melonds_rearmed_frameskip", "Frameskip", NULL,
       "Skip software scanline composition on selected frames. Adaptive skips when emulation exceeds the frame budget.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "fixed", "Fixed" }, { "adaptive", "Adaptive" }, { NULL, NULL } },
       "disabled"
    },
    {
-      "melonds_frameskip_limit", "Frameskip Limit", NULL,
+      "melonds_rearmed_frameskip_limit", "Frameskip Limit", NULL,
       "Maximum consecutive frames to skip.",
       NULL, "video",
       { { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { NULL, NULL } },
       "1"
    },
    {
-      "melonds_frameskip_safe", "Safe Frameskip", NULL,
+      "melonds_rearmed_frameskip_safe", "Safe Frameskip", NULL,
       "Render complete frames when display capture or display FIFO use is detected at the beginning of the frame.",
       NULL, "video",
       { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
       "enabled"
    },
    {
-      "melonds_experimental_3d_frameskip", "Experimental 3D Frameskip", NULL,
+      "melonds_rearmed_experimental_3d_frameskip", "Experimental 3D Frameskip", NULL,
       "Skip software 3D rasterization on discarded frames when display capture and FIFO use permit it.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
    },
    {
-      "melonds_experimental_simd_rasterizer", "Experimental SIMD Rasterizer", NULL,
+      "melonds_rearmed_experimental_simd_rasterizer", "Experimental SIMD Rasterizer", NULL,
       "Use NEON or SSE2 in the software 3D rasterizer on supported CPUs.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
    },
    {
-      "melonds_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
+      "melonds_rearmed_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
       "Log frameskip counts and emulation and rendering times to the terminal once per second.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
@@ -213,7 +213,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
 #if defined(__aarch64__) && defined(__ARM_NEON)
    {
-      "melonds_experimental_neon", "Experimental ARM64 NEON", NULL,
+      "melonds_rearmed_experimental_neon", "Experimental ARM64 NEON", NULL,
       "Vectorize software framebuffer conversion and master brightness on AArch64.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
@@ -222,7 +222,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
 #ifdef HAVE_THREADS
    {
-      "melonds_threaded_renderer",
+      "melonds_rearmed_threaded_renderer",
       "Threaded Software Renderer",
       NULL,
       NULL,
@@ -238,7 +238,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
 #ifdef HAVE_OPENGL
    {
-      "melonds_opengl_renderer",
+      "melonds_rearmed_opengl_renderer",
       "OpenGL Renderer (Restart)",
       NULL,
       NULL,
@@ -252,7 +252,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "melonds_opengl_resolution",
+      "melonds_rearmed_opengl_resolution",
       "OpenGL Internal Resolution",
       NULL,
       NULL,
@@ -272,7 +272,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "1x native (256x192)"
    },
    {
-      "melonds_opengl_better_polygons",
+      "melonds_rearmed_opengl_better_polygons",
       "OpenGL Improved Polygon Splitting",
       NULL,
       NULL,
@@ -286,7 +286,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "melonds_opengl_filtering",
+      "melonds_rearmed_opengl_filtering",
       "OpenGL Filtering",
       NULL,
       NULL,
@@ -301,7 +301,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
 #endif
    {
-      "melonds_mic_input",
+      "melonds_rearmed_mic_input",
       "Microphone Input",
       NULL,
       "Choose the type of noise that will be used as microphone input.",
@@ -315,7 +315,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Blow Noise"
    },
    {
-      "melonds_audio_bitrate",
+      "melonds_rearmed_audio_bitrate",
       "Audio Bitrate",
       NULL,
       NULL,
@@ -330,7 +330,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Automatic"
    },
    {
-      "melonds_audio_interpolation",
+      "melonds_rearmed_audio_interpolation",
       "Audio Interpolation",
       NULL,
       NULL,
@@ -346,7 +346,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "None"
    },
    {
-      "melonds_touch_mode",
+      "melonds_rearmed_touch_mode",
       "Touch Mode",
       NULL,
       "Choose mode for interactions with the touch screen.",
@@ -362,7 +362,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Mouse"
    },
    {
-      "melonds_swapscreen_mode",
+      "melonds_rearmed_swapscreen_mode",
       "Swap Screen Mode",
       NULL,
       "Choose if the 'Swap screens' button should work on press or on hold.",
@@ -376,7 +376,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Toggle"
    },
    {
-      "melonds_screen_layout",
+      "melonds_rearmed_screen_layout",
       "Screen Layout",
       NULL,
       "Choose how many screens should be displayed and how they should be displayed.",
@@ -396,7 +396,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Top/Bottom"
    },
    {
-      "melonds_screen_gap",
+      "melonds_rearmed_screen_gap",
       "Screen Gap",
       NULL,
       "Choose how large the gap between the 2 screens should be.",
@@ -535,7 +535,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "0"
    },
    {
-      "melonds_hybrid_small_screen",
+      "melonds_rearmed_hybrid_small_screen",
       "Hybrid Small Screen Mode",
       NULL,
       "Choose the position of the small screen when using a 'hybrid' mode, or if it should show both screens.",
@@ -551,7 +551,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
 #ifdef HAVE_OPENGL
    {
-      "melonds_hybrid_ratio",
+      "melonds_rearmed_hybrid_ratio",
       "Hybrid Ratio (OpenGL Only)",
       NULL,
       NULL,
@@ -567,7 +567,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
 #ifdef JIT_ENABLED
    {
-      "melonds_jit_enable",
+      "melonds_rearmed_jit_enable",
       "JIT Enable (Restart)",
       NULL,
       NULL,
@@ -581,7 +581,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
-      "melonds_jit_block_size",
+      "melonds_rearmed_jit_block_size",
       "JIT Block Size",
       NULL,
       NULL,
@@ -625,7 +625,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "32"
    },
    {
-      "melonds_jit_branch_optimisations",
+      "melonds_rearmed_jit_branch_optimisations",
       "JIT Branch Optimisations",
       NULL,
       NULL,
@@ -639,7 +639,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
-      "melonds_jit_literal_optimisations",
+      "melonds_rearmed_jit_literal_optimisations",
       "JIT Literal Optimisations",
       NULL,
       NULL,
@@ -653,7 +653,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
-      "melonds_jit_fast_memory",
+      "melonds_rearmed_jit_fast_memory",
       "JIT Fast Memory",
       NULL,
       NULL,

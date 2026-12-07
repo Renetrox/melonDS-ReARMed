@@ -6,7 +6,7 @@ Rama `test/frameskip-3d`, con la implementación 2D y sus diagnósticos preserva
 
 ## Compilación y opciones
 
-En Linux, desde este directorio, ejecuta `make -j2`. El archivo resultante es `melonds_libretro.so`. La compilación cruzada de prueba se distribuye en `build/aarch64/melonds_libretro.so`. En x86_64, `make -j2 DISABLE_OPENGL=1` permite compilar sin las bibliotecas de desarrollo de OpenGL. Para cambiar de arquitectura o de variante de compilación, usa un clon limpio. Para compilación cruzada Linux AArch64 con toolchain GNU instalado, ejecuta:
+En Linux, desde este directorio, ejecuta `make -j2`. El archivo resultante es `melonds_rearmed_libretro.so`. La compilación cruzada de prueba se distribuye en `build/aarch64/melonds_rearmed_libretro.so`. En x86_64, `make -j2 DISABLE_OPENGL=1` permite compilar sin las bibliotecas de desarrollo de OpenGL. Para cambiar de arquitectura o de variante de compilación, usa un clon limpio. Para compilación cruzada Linux AArch64 con toolchain GNU instalado, ejecuta:
 
 ```sh
 make -j2 ARCH=arm64 CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
@@ -51,9 +51,9 @@ cc -Wall -Wextra -Werror -I src/libretro/libretro-common/include \
   tools/frameskip-test/smoke.c -ldl -o /tmp/melonds-smoke
 system_dir=$(mktemp -d)
 for mode in disabled fixed adaptive; do
-  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 0 1
-  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 1 1
-  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" "$mode" 1 0 1 0
+  /tmp/melonds-smoke ./melonds_rearmed_libretro.so "$system_dir" "$mode" 1 0 0 1
+  /tmp/melonds-smoke ./melonds_rearmed_libretro.so "$system_dir" "$mode" 1 0 1 1
+  /tmp/melonds-smoke ./melonds_rearmed_libretro.so "$system_dir" "$mode" 1 0 1 0
 done
 ```
 
@@ -87,7 +87,7 @@ Usa `make -j2` en x86_64. En compilación cruzada usa también `ARCH=arm64 CC=aa
 El modo de muestreo conserva un símbolo independiente para `ClearBuffers`, `RenderPolygonScanline`, `RenderPixel`, `TextureLookup` y `ScanlineFinalPass`. No lee el reloj dentro de los bucles de píxeles. En Linux con acceso a eventos de rendimiento, ejecuta una escena con polígonos texturizados y recoge muestras de CPU con:
 
 ```sh
-perf record -e cpu-clock -F 997 --call-graph dwarf -- retroarch -L ./melonds_libretro.so escena.nds
+perf record -e cpu-clock -F 997 --call-graph dwarf -- retroarch -L ./melonds_rearmed_libretro.so escena.nds
 perf report --stdio --no-children --percent-limit 0 |
   grep -E 'ClearBuffers|RenderPolygonScanline|RenderPixel|TextureLookup|ScanlineFinalPass'
 ```
@@ -105,8 +105,14 @@ cc -Wall -Wextra -Werror -I src/libretro/libretro-common/include \
   tools/frameskip-test/smoke.c -ldl -o /tmp/melonds-smoke
 system_dir=$(mktemp -d)
 for simd in 0 1; do
-  /tmp/melonds-smoke ./melonds_libretro.so "$system_dir" fixed 1 0 2 0 1 "$simd" |
+  /tmp/melonds-smoke ./melonds_rearmed_libretro.so "$system_dir" fixed 1 0 2 0 1 "$simd" |
     sed -n '/^frame /p' > "/tmp/melonds-simd-$simd"
 done
 diff -u /tmp/melonds-simd-0 /tmp/melonds-simd-1
 ```
+
+### Identidad independiente y diagnóstico de arranque
+
+El binario de esta rama se llama `melonds_rearmed_libretro.so`, el nombre de biblioteca es `melonDS-ReARMed` y las claves de las opciones de Libretro utilizan el prefijo `melonds_rearmed_`. Esto permite coexistir con melonDS original, incluso si se usa un archivo de opciones global. RetroArch puede seleccionar rutas de configuraciones y partidas por nombre de núcleo; conserva las partidas anteriores y copia manualmente las que quieras reutilizar, sin sobrescribir las existentes. Los BIOS mantienen sus nombres originales. No se realiza migración automática.
+
+Para investigar cierres en ARM64, el núcleo registra las opciones efectivas y las etapas de inicialización con el prefijo `[melonDS-ReARMed]`. No se ha confirmado aún la causa del cierre en Orange Pi 4A. Las pruebas de equivalencia de la fase SIMD deben repetirse en ARM64, así como las mediciones de rendimiento. No se consideran completadas por la compilación del visor de Craft Anything.

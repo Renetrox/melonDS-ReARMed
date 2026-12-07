@@ -208,7 +208,7 @@ unsigned retro_api_version(void)
 void retro_get_system_info(struct retro_system_info *info)
 {
    memset(info, 0, sizeof(*info));
-   info->library_name     = "melonDS";
+   info->library_name     = "melonDS-ReARMed";
 #ifndef GIT_VERSION
 #define GIT_VERSION ""
 #endif
@@ -239,7 +239,7 @@ static bool update_option_visibility(void)
    bool opengl_options_prev = opengl_options;
 
    opengl_options = true;
-   var.key = "melonds_opengl_renderer";
+   var.key = "melonds_rearmed_opengl_renderer";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !strcmp(var.value, "disabled"))
       opengl_options = false;
 
@@ -247,13 +247,13 @@ static bool update_option_visibility(void)
    {
       option_display.visible = opengl_options;
 
-      option_display.key = "melonds_opengl_resolution";
+      option_display.key = "melonds_rearmed_opengl_resolution";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      option_display.key = "melonds_opengl_better_polygons";
+      option_display.key = "melonds_rearmed_opengl_better_polygons";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      option_display.key = "melonds_opengl_filtering";
+      option_display.key = "melonds_rearmed_opengl_filtering";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
       updated = true;
@@ -264,7 +264,7 @@ static bool update_option_visibility(void)
    bool hybrid_options_prev = hybrid_options;
 
    hybrid_options = true;
-   var.key = "melonds_screen_layout";
+   var.key = "melonds_rearmed_screen_layout";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && (strcmp(var.value, "Hybrid Top") && strcmp(var.value, "Hybrid Bottom")))
       hybrid_options = false;
 
@@ -272,11 +272,11 @@ static bool update_option_visibility(void)
    {
       option_display.visible = hybrid_options;
 
-      option_display.key = "melonds_hybrid_small_screen";
+      option_display.key = "melonds_rearmed_hybrid_small_screen";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
 #ifdef HAVE_OPENGL
-      option_display.key = "melonds_hybrid_ratio";
+      option_display.key = "melonds_rearmed_hybrid_ratio";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 #endif
 
@@ -288,7 +288,7 @@ static bool update_option_visibility(void)
    bool jit_options_prev = jit_options;
 
    jit_options = true;
-   var.key = "melonds_jit_enable";
+   var.key = "melonds_rearmed_jit_enable";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !strcmp(var.value, "disabled"))
       jit_options = false;
 
@@ -296,16 +296,16 @@ static bool update_option_visibility(void)
    {
       option_display.visible = jit_options;
 
-      option_display.key = "melonds_jit_block_size";
+      option_display.key = "melonds_rearmed_jit_block_size";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      option_display.key = "melonds_jit_branch_optimisations";
+      option_display.key = "melonds_rearmed_jit_branch_optimisations";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      option_display.key = "melonds_jit_literal_optimisations";
+      option_display.key = "melonds_rearmed_jit_literal_optimisations";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      option_display.key = "melonds_jit_fast_memory";
+      option_display.key = "melonds_rearmed_jit_fast_memory";
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
       updated = true;
@@ -434,7 +434,7 @@ static void check_variables(bool init)
    struct retro_variable var = {0};
 
    FrameskipMode mode = FrameskipMode::Disabled;
-   var.key = "melonds_frameskip";
+   var.key = "melonds_rearmed_frameskip";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "fixed")) mode = FrameskipMode::Fixed;
@@ -442,12 +442,12 @@ static void check_variables(bool init)
    }
 
    unsigned limit = 1;
-   var = {"melonds_frameskip_limit", nullptr};
+   var = {"melonds_rearmed_frameskip_limit", nullptr};
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value &&
        var.value[0] >= '1' && var.value[0] <= '5' && !var.value[1])
       limit = var.value[0] - '0';
 
-   var = {"melonds_frameskip_safe", nullptr};
+   var = {"melonds_rearmed_frameskip_safe", nullptr};
    const bool safe = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ||
       !var.value || strcmp(var.value, "disabled");
 
@@ -457,16 +457,16 @@ static void check_variables(bool init)
    frameskip_limit = limit;
    frameskip_safe = safe;
 
-   var = {"melonds_experimental_3d_frameskip", nullptr};
+   var = {"melonds_rearmed_experimental_3d_frameskip", nullptr};
    GPU::Experimental3DFrameskip = mode != FrameskipMode::Disabled &&
       environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled");
 
-   var = {"melonds_experimental_simd_rasterizer", nullptr};
+   var = {"melonds_rearmed_experimental_simd_rasterizer", nullptr};
    GPU3D::RasterSIMD::Enabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled"), std::memory_order_relaxed);
 
-   var = {"melonds_frameskip_diagnostics", nullptr};
+   var = {"melonds_rearmed_frameskip_diagnostics", nullptr};
    const bool diagnose = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled");
    if (init || diagnose != FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
@@ -476,7 +476,7 @@ static void check_variables(bool init)
    }
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
-   var = {"melonds_experimental_neon", nullptr};
+   var = {"melonds_rearmed_experimental_neon", nullptr};
    GPU2D::UseExperimentalNEON = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled");
 #endif
@@ -486,7 +486,7 @@ static void check_variables(bool init)
    bool gl_update = false;
 #endif
 
-   var.key = "melonds_console_mode";
+   var.key = "melonds_rearmed_console_mode";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "DSi"))
@@ -495,7 +495,7 @@ static void check_variables(bool init)
          Config::ConsoleType = 0;
    }
 
-   var.key = "melonds_boot_directly";
+   var.key = "melonds_rearmed_boot_directly";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "disabled"))
@@ -505,7 +505,7 @@ static void check_variables(bool init)
    }
 
    ScreenLayout layout = ScreenLayout::TopBottom;
-   var.key = "melonds_screen_layout";
+   var.key = "melonds_rearmed_screen_layout";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "Top/Bottom"))
@@ -526,14 +526,14 @@ static void check_variables(bool init)
          layout = ScreenLayout::HybridBottom;
    }
 
-   var.key = "melonds_screen_gap";
+   var.key = "melonds_rearmed_screen_gap";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
         screen_layout_data.screen_gap_unscaled = std::stoi(var.value);
    }
 
 #ifdef HAVE_OPENGL
-   var.key = "melonds_hybrid_ratio";
+   var.key = "melonds_rearmed_hybrid_ratio";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value != NULL)
    {
       screen_layout_data.hybrid_ratio = std::stoi(var.value);
@@ -542,7 +542,7 @@ static void check_variables(bool init)
    screen_layout_data.hybrid_ratio = 2;
 #endif
 
-   var.key = "melonds_hybrid_small_screen";
+   var.key = "melonds_rearmed_hybrid_small_screen";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value != NULL)
    {
       SmallScreenLayout old_hybrid_screen_value = screen_layout_data.hybrid_small_screen; // Copy the hybrid screen value
@@ -560,13 +560,13 @@ static void check_variables(bool init)
    #endif
    }
 
-   var.key = "melonds_swapscreen_mode";
+   var.key = "melonds_rearmed_swapscreen_mode";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value != NULL)
    {
       toggle_swap_screen = !strcmp(var.value, "Toggle");
    }
 
-   var.key = "melonds_randomize_mac_address";
+   var.key = "melonds_rearmed_randomize_mac_address";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -576,7 +576,7 @@ static void check_variables(bool init)
    }
 
 #ifdef HAVE_THREADS
-   var.key = "melonds_threaded_renderer";
+   var.key = "melonds_rearmed_threaded_renderer";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -588,7 +588,7 @@ static void check_variables(bool init)
 
    TouchMode new_touch_mode = TouchMode::Disabled;
 
-   var.key = "melonds_touch_mode";
+   var.key = "melonds_rearmed_touch_mode";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "Mouse"))
@@ -606,7 +606,7 @@ static void check_variables(bool init)
    // TODO: Fix the OpenGL software only render impl so you can switch at runtime
    if (init)
    {
-      var.key = "melonds_opengl_renderer";
+      var.key = "melonds_rearmed_opengl_renderer";
       if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       {
          bool use_opengl = !strcmp(var.value, "enabled");
@@ -620,7 +620,7 @@ static void check_variables(bool init)
    // Running the software rendering thread at the same time as OpenGL is used will cause segfaulty on cleanup
    if(enable_opengl) video_settings.Soft_Threaded = false;
 
-   var.key = "melonds_opengl_resolution";
+   var.key = "melonds_rearmed_opengl_resolution";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       int first_char_val = (int)var.value[0];
@@ -636,7 +636,7 @@ static void check_variables(bool init)
       video_settings.GL_ScaleFactor = 1;
    }
 
-   var.key = "melonds_opengl_better_polygons";
+   var.key = "melonds_rearmed_opengl_better_polygons";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       bool enabled = !strcmp(var.value, "enabled");
@@ -648,7 +648,7 @@ static void check_variables(bool init)
          video_settings.GL_BetterPolygons = false;
    }
 
-   var.key = "melonds_opengl_filtering";
+   var.key = "melonds_rearmed_opengl_filtering";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       opengl_linear_filtering  = !strcmp(var.value, "linear");
@@ -659,7 +659,7 @@ static void check_variables(bool init)
 #endif
 
 #ifdef JIT_ENABLED
-   var.key = "melonds_jit_enable";
+   var.key = "melonds_rearmed_jit_enable";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -668,13 +668,13 @@ static void check_variables(bool init)
          Config::JIT_Enable = false;
    }
 
-   var.key = "melonds_jit_block_size";
+   var.key = "melonds_rearmed_jit_block_size";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       Config::JIT_MaxBlockSize = std::stoi(var.value);
    }
 
-   var.key = "melonds_jit_branch_optimisations";
+   var.key = "melonds_rearmed_jit_branch_optimisations";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -683,7 +683,7 @@ static void check_variables(bool init)
          Config::JIT_BranchOptimisations = false;
    }
 
-   var.key = "melonds_jit_literal_optimisations";
+   var.key = "melonds_rearmed_jit_literal_optimisations";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -692,7 +692,7 @@ static void check_variables(bool init)
          Config::JIT_LiteralOptimisations = false;
    }
 
-   var.key = "melonds_jit_fast_memory";
+   var.key = "melonds_rearmed_jit_fast_memory";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -702,7 +702,7 @@ static void check_variables(bool init)
    }
 #endif
 
-   var.key = "melonds_dsi_sdcard";
+   var.key = "melonds_rearmed_dsi_sdcard";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "enabled"))
@@ -711,7 +711,7 @@ static void check_variables(bool init)
          Config::DSiSDEnable = 0;
    }
 
-   var.key = "melonds_mic_input";
+   var.key = "melonds_rearmed_mic_input";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "Blow Noise"))
@@ -720,7 +720,7 @@ static void check_variables(bool init)
          micNoiseType = 0;
    }
 
-   var.key = "melonds_audio_bitrate";
+   var.key = "melonds_rearmed_audio_bitrate";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "10-bit"))
@@ -731,7 +731,7 @@ static void check_variables(bool init)
          Config::AudioBitrate = 0;
    }
 
-   var.key = "melonds_audio_interpolation";
+   var.key = "melonds_rearmed_audio_interpolation";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "Cubic"))
@@ -744,7 +744,7 @@ static void check_variables(bool init)
          Config::AudioInterp = 0;
    }
 
-   var.key = "melonds_use_fw_settings";
+   var.key = "melonds_rearmed_use_fw_settings";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "disabled"))
@@ -753,7 +753,7 @@ static void check_variables(bool init)
          Config::FirmwareOverrideSettings = false;
    }
 
-   var.key = "melonds_language";
+   var.key = "melonds_rearmed_language";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "Japanese"))
@@ -1057,14 +1057,30 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
 
    check_variables(true);
 
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] startup: frameskip=%d 3D_skip=%d SIMD3D=%d threaded=%d\n",
+      static_cast<int>(frameskip_mode), static_cast<int>(GPU::Experimental3DFrameskip),
+      static_cast<int>(GPU3D::RasterSIMD::Enabled.load(std::memory_order_relaxed)),
+      static_cast<int>(video_settings.Soft_Threaded));
+#if defined(__aarch64__) && defined(__ARM_NEON)
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] ARM64 NEON2D=%d\n", static_cast<int>(GPU2D::UseExperimentalNEON));
+#endif
+#ifdef JIT_ENABLED
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] JIT=%d fast_memory=%d\n",
+      static_cast<int>(Config::JIT_Enable), static_cast<int>(Config::JIT_FastMemory));
+#endif
+
    // Initialize the opengl state if needed
 #ifdef HAVE_OPENGL
    if (enable_opengl)
       initialize_opengl();
 #endif
 
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Initializing NDS\n");
    if(!NDS::Init())
+   {
+      log_cb(RETRO_LOG_ERROR, "[melonDS-ReARMed] NDS initialization failed\n");
       return false;
+   }
 
    char game_name[256];
    strlcpy(game_name, info->path && *info->path ? path_basename(info->path) : "content", sizeof(game_name));
@@ -1072,10 +1088,12 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
 
    save_path = std::string(retro_saves_directory) + std::string(1, PLATFORM_DIR_SEPERATOR) + std::string(game_name) + ".sav";
 
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Initializing software renderer\n");
    GPU::InitRenderer(false);
    GPU::SetRenderSettings(false, video_settings);
    SPU::SetInterpolation(Config::AudioInterp);
    NDS::SetConsoleType(Config::ConsoleType);
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Loading BIOS and firmware\n");
    Frontend::LoadBIOS();
    if (info->data)
    {
@@ -1092,6 +1110,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       rom_size = info->size;
    }
    rom_path = info->path ? info->path : "";
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Loading content\n");
    if (!load_rom())
    {
       log_cb(RETRO_LOG_ERROR, "Couldn't load %s\n", rom_path.c_str());
@@ -1121,6 +1140,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       }
    }
 
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Content initialized\n");
    return true;
 }
 
