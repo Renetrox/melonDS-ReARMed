@@ -36,28 +36,28 @@ static bool environment(unsigned command, void *data)
             options = ((const struct retro_core_options_v2_intl *)data)->us;
         for (const struct retro_core_option_v2_definition *def = options->definitions; def->key; ++def)
         {
-            if (!strcmp(def->key, "melonds_frameskip"))
+            if (!strcmp(def->key, "melonds_rearmed_frameskip"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
                 assert(!strcmp(def->values[1].value, "fixed"));
                 assert(!strcmp(def->values[2].value, "adaptive"));
                 options_seen |= 1;
             }
-            if (!strcmp(def->key, "melonds_frameskip_limit"))
+            if (!strcmp(def->key, "melonds_rearmed_frameskip_limit"))
                 options_seen |= 2;
-            if (!strcmp(def->key, "melonds_frameskip_safe"))
+            if (!strcmp(def->key, "melonds_rearmed_frameskip_safe"))
                 options_seen |= 4;
-            if (!strcmp(def->key, "melonds_experimental_3d_frameskip"))
+            if (!strcmp(def->key, "melonds_rearmed_experimental_3d_frameskip"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
                 options_seen |= 16;
             }
-            if (!strcmp(def->key, "melonds_experimental_simd_rasterizer"))
+            if (!strcmp(def->key, "melonds_rearmed_experimental_simd_rasterizer"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
                 options_seen |= 32;
             }
-            if (!strcmp(def->key, "melonds_experimental_neon"))
+            if (!strcmp(def->key, "melonds_rearmed_experimental_neon"))
             {
                 assert(!strcmp(def->default_value, "disabled"));
                 options_seen |= 8;
@@ -68,15 +68,15 @@ static bool environment(unsigned command, void *data)
     case RETRO_ENVIRONMENT_GET_VARIABLE:
     {
         struct retro_variable *v = data;
-        if (!strcmp(v->key, "melonds_frameskip")) v->value = mode;
-        else if (!strcmp(v->key, "melonds_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = "2";
-        else if (!strcmp(v->key, "melonds_boot_directly")) v->value = "enabled";
-        else if (!strcmp(v->key, "melonds_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_experimental_neon")) v->value = neon ? "enabled" : "disabled";
+        if (!strcmp(v->key, "melonds_rearmed_frameskip")) v->value = mode;
+        else if (!strcmp(v->key, "melonds_rearmed_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_frameskip_limit")) v->value = "2";
+        else if (!strcmp(v->key, "melonds_rearmed_boot_directly")) v->value = "enabled";
+        else if (!strcmp(v->key, "melonds_rearmed_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_experimental_neon")) v->value = neon ? "enabled" : "disabled";
         else return false;
         return true;
     }
@@ -223,6 +223,10 @@ int main(int argc, char **argv)
         return 1;
     }
 #define LOAD(name) __typeof__(&retro_##name) name = dlsym(core, "retro_" #name); assert(name)
+    LOAD(get_system_info);
+    struct retro_system_info identity = {0};
+    get_system_info(&identity);
+    assert(identity.library_name && !strcmp(identity.library_name, "melonDS-ReARMed"));
     LOAD(set_environment);
     LOAD(set_video_refresh);
     LOAD(set_audio_sample_batch);

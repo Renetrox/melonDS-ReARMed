@@ -52,7 +52,7 @@ endif
 
 CORE_DIR    += ./src/libretro
 MELON_DIR     += ./src
-TARGET_NAME := melonds
+TARGET_NAME := melonds_rearmed
 LIBS		    = -lm
 DEFINES :=
 
