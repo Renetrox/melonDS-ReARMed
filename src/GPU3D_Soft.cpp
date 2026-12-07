@@ -54,6 +54,7 @@ void SoftRenderer::StopRenderThread()
         Platform::Semaphore_Post(Sema_RenderStart);
         Platform::Thread_Wait(RenderThread);
         Platform::Thread_Free(RenderThread);
+        RenderThread = nullptr;
     }
 }
 
@@ -66,6 +67,11 @@ void SoftRenderer::SetupRenderThread()
         {
             RenderThreadRunning = true;
             RenderThread = Platform::Thread_Create(std::bind(&SoftRenderer::RenderThreadFunc, this));
+            if (!RenderThread)
+            {
+                RenderThreadRunning = false;
+                Threaded = false;
+            }
         }
     }
     else

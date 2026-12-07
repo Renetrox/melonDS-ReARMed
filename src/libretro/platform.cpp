@@ -189,10 +189,17 @@ namespace Platform
       return true;
    }
 
+   struct Thread
+   {
+      sthread_t* handle;
+   };
+
    void Thread_Free(Thread *thread)
    {
    #if HAVE_THREADS
-      sthread_detach((sthread_t*)thread);
+      if (thread->handle)
+         sthread_detach(thread->handle);
+      delete thread;
    #endif
    }
 
@@ -210,14 +217,20 @@ namespace Platform
    Thread *Thread_Create(std::function<void()> func)
    {
    #if HAVE_THREADS
-      return (Thread*) sthread_create(function_trampoline, new ThreadData{func});
+      auto* data = new ThreadData{func};
+      auto* handle = sthread_create(function_trampoline, data);
+      if (handle)
+         return new Thread{handle};
+      delete data;
    #endif
+      return nullptr;
    }
 
    void Thread_Wait(Thread *thread)
    {
    #if HAVE_THREADS
-      sthread_join((sthread_t*)thread);
+      sthread_join(thread->handle);
+      thread->handle = nullptr;
    #endif
    }
 
