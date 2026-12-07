@@ -44,7 +44,9 @@ std::string save_path;
 
 // What the game was loaded from, as NDS::Reset() wipes the cart and
 // retro_reset() has to load it again
-static std::vector<u8> rom_data;
+static const u8* rom_data = nullptr;
+static size_t rom_size = 0;
+static std::vector<u8> owned_rom;
 static std::string rom_path;
 
 GPU::RenderSettings video_settings;
@@ -415,8 +417,8 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 // is read straight into the cart
 static bool load_rom()
 {
-   if (!rom_data.empty())
-      return NDS::LoadROM(rom_data.data(), rom_data.size(), save_path.c_str(), Config::DirectBoot);
+   if (rom_data)
+      return NDS::LoadROM(rom_data, rom_size, save_path.c_str(), Config::DirectBoot);
    return !rom_path.empty() && NDS::LoadROM(rom_path.c_str(), save_path.c_str(), Config::DirectBoot);
 }
 
@@ -1078,7 +1080,16 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
    if (info->data)
    {
       const auto *data = static_cast<const u8*>(info->data);
-      rom_data.assign(data, data + info->size);
+      const struct retro_game_info_ext *extended = nullptr;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &extended) && extended &&
+          extended->persistent_data && extended->data == data && extended->size == info->size)
+         rom_data = data;
+      else
+      {
+         owned_rom.assign(data, data + info->size);
+         rom_data = owned_rom.data();
+      }
+      rom_size = info->size;
    }
    rom_path = info->path ? info->path : "";
    if (!load_rom())
@@ -1123,7 +1134,9 @@ void retro_unload_game(void)
    NDS::DeInit();
    current_renderer = CurrentRenderer::None;
    reset_frameskip();
-   std::vector<u8>().swap(rom_data);
+   rom_data = nullptr;
+   rom_size = 0;
+   std::vector<u8>().swap(owned_rom);
    rom_path.clear();
 }
 
