@@ -216,6 +216,13 @@ void DeInit()
 {
 #ifdef JIT_ENABLED
     ARMJIT::DeInit();
+#else
+    delete[] MainRAM;
+    delete[] ARM7WRAM;
+    delete[] SharedWRAM;
+    MainRAM = nullptr;
+    ARM7WRAM = nullptr;
+    SharedWRAM = nullptr;
 #endif
 
     delete ARM9;
