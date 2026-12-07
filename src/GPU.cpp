@@ -270,9 +270,8 @@ void Reset()
     int backbuf = FrontBuffer ? 0 : 1;
     GPU2D_Renderer->SetFramebuffer(Framebuffer[backbuf][1], Framebuffer[backbuf][0]);
 
-    ResetRenderer();
-
     ResetVRAMCache();
+    ResetRenderer();
 
     OAMDirty = 0x3;
     PaletteDirty = 0xF;
@@ -362,7 +361,8 @@ void DoSavestate(Savestate* file)
     GPU2D_B.DoSavestate(file);
     GPU3D::DoSavestate(file);
 
-    ResetVRAMCache();
+    if (!file->Saving)
+        ResetVRAMCache();
 }
 
 void AssignFramebuffers()

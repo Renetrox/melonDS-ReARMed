@@ -240,6 +240,8 @@ int main(int argc, char **argv)
     LOAD(unload_game);
     LOAD(load_game_special);
     LOAD(reset);
+    LOAD(serialize_size);
+    LOAD(serialize);
     LOAD(run);
     LOAD(get_memory_data);
 #undef LOAD
@@ -321,12 +323,20 @@ int main(int argc, char **argv)
     init();
     const struct retro_game_info game = {"frameskip.nds", rom, sizeof(rom), NULL};
     assert(load_game(&game));
+    const bool probe_serialize = getenv("MELONDS_TEST_SERIALIZE") != NULL;
     const uint32_t *counters = (const uint32_t *)((const uint8_t *)get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x1000);
     for (frame_number = 0; frame_number < FRAMES; ++frame_number)
     {
         if (diagnostics && frame_number == FRAMES - 1)
             nanosleep(&(struct timespec){.tv_sec = 1}, NULL);
         run();
+        if (probe_serialize && frame_number == 3)
+        {
+            const size_t size = serialize_size();
+            void *state = malloc(size);
+            assert(size && state && serialize(state, size));
+            free(state);
+        }
         arm9_counter[frame_number] = counters[0];
         arm7_counter[frame_number] = counters[1];
         capture_pixel[frame_number] = counters[2];
