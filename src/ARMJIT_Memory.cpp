@@ -316,6 +316,10 @@ bool MapIntoRange(u32 addr, u32 num, u32 offset, u32 size)
     bool r = MapViewOfFileEx(MemoryFile, FILE_MAP_READ | FILE_MAP_WRITE, 0, offset, size, dst) == dst;
     return r;
 #else
+    if (!ReservedArea || num > 1 || !size ||
+        static_cast<u64>(addr) + size > 0x100000000ULL ||
+        static_cast<u64>(offset) + size > MemoryTotalSize)
+        return false;
     return mmap(dst, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, offset) != MAP_FAILED;
 #endif
 }
@@ -331,6 +335,9 @@ bool UnmapFromRange(u32 addr, u32 num, u32 offset, u32 size)
     return UnmapViewOfFile(dst);
 #else
     // Keep the virtual address range owned by the core between mirror mappings.
+    if (!ReservedArea || num > 1 || !size ||
+        static_cast<u64>(addr) + size > 0x100000000ULL)
+        return false;
     return mmap(dst, size, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) != MAP_FAILED;
 #endif
 }
@@ -692,7 +699,7 @@ bool FaultHandler(FaultDescription& faultDesc)
 
 const u64 AddrSpaceSize = 0x100000000;
 #if !defined(__SWITCH__) && !defined(_WIN32)
-static constexpr u64 ReservedSize = 2 * AddrSpaceSize + MemoryTotalSize;
+static const u64 ReservedSize = 2 * AddrSpaceSize + MemoryTotalSize;
 
 static void ReleasePosixMemory()
 {
