@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdint.h>
 #endif
 
@@ -726,7 +727,7 @@ static void ReleasePosixMemory()
 
 static bool InitFailed(const char* stage)
 {
-    fprintf(stderr, "[melonDS-ReARMed] JIT memory initialization failed: %s\n", stage);
+    dprintf(STDERR_FILENO, "[melonDS-ReARMed] JIT memory initialization failed: %s\n", stage);
     ReleasePosixMemory();
     return false;
 }
@@ -842,7 +843,7 @@ bool Init()
         return InitFailed("sigaction SIGBUS");
     BusHandlerInstalled = true;
 #endif
-    fprintf(stderr, "[melonDS-ReARMed] JIT memory: persistent reservation ready\n");
+    dprintf(STDERR_FILENO, "[melonDS-ReARMed] JIT memory: persistent reservation ready\n");
     u8* basePtr = MemoryBase;
 #endif
     NDS::MainRAM = basePtr + MemBlockMainRAMOffset;
