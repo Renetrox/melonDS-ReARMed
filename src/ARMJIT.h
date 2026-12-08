@@ -33,7 +33,7 @@ namespace ARMJIT
 
 typedef void (*JitBlockEntry)();
 
-void Init();
+bool Init();
 void DeInit();
 
 void Reset();

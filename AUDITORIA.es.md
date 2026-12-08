@@ -81,3 +81,17 @@ Quedan pruebas físicas de Cortex-A55 y su sistema de vídeo y audio, tiempo
 de arranque con compilaciones del frontend usadas en RetroPie, y más juegos
 con estados guardados, captura, 3D acelerado y escrituras excepcionales a
 VCOUNT. La comparación de 180 cuadros cubre el arranque de ese juego.
+
+## Experimento de estabilidad JIT (test/jit-memory-stability)
+
+Backport selectivo de la reserva persistente de memoria virtual de melonDS
+[`99ce9599`](https://github.com/melonDS-emu/melonDS/commit/99ce959913bd678781d066dc78a9e30e1daf5f05),
+relacionado con [melonDS DS #315](https://github.com/JesseTG/melonds-ds/issues/315).
+En POSIX se conservan las dos ventanas de 4 GiB y el respaldo físico hasta
+el cierre; al retirar un espejo se restaura PROT_NONE en vez de dejar un hueco.
+Los errores de inicialización se propagan a Libretro y se limpian los recursos
+adquiridos. El manejador de SIGSEGV valida la dirección y delega fallos ajenos.
+La implementación sigue limitada a páginas de 4 KiB en POSIX; el backport no
+incluye el nuevo JIT multiinstancia ni la adaptación de páginas de 16 KiB.
+No cambia las opciones ni el algoritmo de frameskip 3D v2. Pendiente de
+compilación completa y reproducción del fallo en RetroPie/Orange Pi 4A.

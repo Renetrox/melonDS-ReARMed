@@ -180,7 +180,14 @@ bool Init()
     ARM7 = new ARMv4();
 
 #ifdef JIT_ENABLED
-    ARMJIT::Init();
+    if (!ARMJIT::Init())
+    {
+        delete ARM9;
+        delete ARM7;
+        ARM9 = nullptr;
+        ARM7 = nullptr;
+        return false;
+    }
 #else
     MainRAM = new u8[0x1000000];
     ARM7WRAM = new u8[ARM7WRAMSize];

@@ -29,7 +29,7 @@ namespace ARMJIT_Memory
 extern void* FastMem9Start;
 extern void* FastMem7Start;
 
-void Init();
+bool Init();
 void DeInit();
 
 void Reset();

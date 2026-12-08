@@ -308,11 +308,16 @@ void SlowBlockTransfer7(u32 addr, u64* data, u32 num)
 INSTANTIATE_SLOWMEM(0)
 INSTANTIATE_SLOWMEM(1)
 
-void Init()
+bool Init()
 {
     JITCompiler = new Compiler();
-
-    ARMJIT_Memory::Init();
+    if (!ARMJIT_Memory::Init())
+    {
+        delete JITCompiler;
+        JITCompiler = nullptr;
+        return false;
+    }
+    return true;
 }
 
 void DeInit()
@@ -322,6 +327,7 @@ void DeInit()
     ARMJIT_Memory::DeInit();
 
     delete JITCompiler;
+    JITCompiler = nullptr;
 }
 
 void Reset()

@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <stdint.h>
 #endif
 
 #if defined(__ANDROID__)
@@ -183,56 +184,50 @@ static LONG ExceptionHandler(EXCEPTION_POINTERS* exceptionInfo)
 
 static struct sigaction OldSaSegv;
 static struct sigaction OldSaBus;
+static bool SegvHandlerInstalled = false;
+#ifdef __APPLE__
+static bool BusHandlerInstalled = false;
+#endif
 
 static void SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
 {
+    // Do not interpret unrelated frontend/driver faults as DS memory accesses.
     if (sig != SIGSEGV && sig != SIGBUS)
-    {
-        // We are not interested in other signals - handle it as usual.
         return;
-    }
-    if (info->si_code != SEGV_MAPERR && info->si_code != SEGV_ACCERR)
+
+    if (info && rawContext && sig == SIGSEGV &&
+        (info->si_code == SEGV_MAPERR || info->si_code == SEGV_ACCERR))
     {
-        // Huh? Return.
+        const uintptr_t base = reinterpret_cast<uintptr_t>(
+            NDS::CurCPU == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(info->si_addr);
+        if (base && addr >= base && addr - base < 0x100000000ULL)
+        {
+            ucontext_t* context = (ucontext_t*)rawContext;
+            ARMJIT_Memory::FaultDescription desc;
+            desc.EmulatedFaultAddr = static_cast<u32>(addr - base);
+            desc.FaultPC = (u8*)context->CONTEXT_PC;
+            if (ARMJIT_Memory::FaultHandler(desc))
+            {
+                context->CONTEXT_PC = (u64)desc.FaultPC;
+                return;
+            }
+        }
+    }
+
+    struct sigaction* oldSa = sig == SIGSEGV ? &OldSaSegv : &OldSaBus;
+    if (oldSa->sa_handler == SIG_IGN)
         return;
-    }
-
-    ucontext_t* context = (ucontext_t*)rawContext;
-
-    ARMJIT_Memory::FaultDescription desc;
-    u8* curArea = (u8*)(NDS::CurCPU == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);
-
-    desc.EmulatedFaultAddr = (u8*)info->si_addr - curArea;
-    desc.FaultPC = (u8*)context->CONTEXT_PC;
-
-    if (ARMJIT_Memory::FaultHandler(desc))
-    {
-        context->CONTEXT_PC = (u64)desc.FaultPC;
-        return;
-    }
-
-    struct sigaction* oldSa;
-    if (sig == SIGSEGV)
-      oldSa = &OldSaSegv;
-    else
-      oldSa = &OldSaBus;
-
-    if (oldSa->sa_flags & SA_SIGINFO)
-    {
-      oldSa->sa_sigaction(sig, info, rawContext);
-      return;
-    }
     if (oldSa->sa_handler == SIG_DFL)
     {
-      signal(sig, SIG_DFL);
-      return;
+        sigaction(sig, oldSa, nullptr);
+        raise(sig);
+        return;
     }
-    if (oldSa->sa_handler == SIG_IGN)
-    {
-      // Ignore signal
-      return;
-    }
-    oldSa->sa_handler(sig);
+    if (oldSa->sa_flags & SA_SIGINFO)
+        oldSa->sa_sigaction(sig, info, rawContext);
+    else
+        oldSa->sa_handler(sig);
 }
 
 #endif
@@ -305,8 +300,9 @@ u8* MemoryBase;
 HANDLE MemoryFile;
 LPVOID ExceptionHandlerHandle;
 #else
-u8* MemoryBase;
-int MemoryFile;
+u8* MemoryBase = nullptr;
+int MemoryFile = -1;
+static u8* ReservedArea = nullptr;
 #endif
 
 bool MapIntoRange(u32 addr, u32 num, u32 offset, u32 size)
@@ -334,7 +330,8 @@ bool UnmapFromRange(u32 addr, u32 num, u32 offset, u32 size)
 #elif defined(_WIN32)
     return UnmapViewOfFile(dst);
 #else
-    return munmap(dst, size) == 0;
+    // Keep the virtual address range owned by the core between mirror mappings.
+    return mmap(dst, size, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) != MAP_FAILED;
 #endif
 }
 
@@ -388,8 +385,8 @@ struct Mapping
             {
                 u32 segmentOffset = offset;
                 u8 status = statuses[(Addr + offset) >> 12];
-                while (statuses[(Addr + offset) >> 12] == status
-                    && offset < Size
+                while (offset < Size
+                    && statuses[(Addr + offset) >> 12] == status
                     && (!skipDTCM || Addr + offset != dtcmStart))
                 {
                     assert(statuses[(Addr + offset) >> 12] != memstate_Unmapped);
@@ -676,7 +673,7 @@ bool MapAtAddress(u32 addr)
 
 bool FaultHandler(FaultDescription& faultDesc)
 {
-    if (ARMJIT::JITCompiler->IsJITFault(faultDesc.FaultPC))
+    if (ARMJIT::JITCompiler && ARMJIT::JITCompiler->IsJITFault(faultDesc.FaultPC))
     {
         bool rewriteToSlowPath = true;
 
@@ -694,8 +691,41 @@ bool FaultHandler(FaultDescription& faultDesc)
 }
 
 const u64 AddrSpaceSize = 0x100000000;
+#if !defined(__SWITCH__) && !defined(_WIN32)
+static constexpr u64 ReservedSize = 2 * AddrSpaceSize + MemoryTotalSize;
 
-void Init()
+static void ReleasePosixMemory()
+{
+    if (SegvHandlerInstalled)
+    {
+        sigaction(SIGSEGV, &OldSaSegv, nullptr);
+        SegvHandlerInstalled = false;
+    }
+#ifdef __APPLE__
+    if (BusHandlerInstalled)
+    {
+        sigaction(SIGBUS, &OldSaBus, nullptr);
+        BusHandlerInstalled = false;
+    }
+#endif
+    if (ReservedArea)
+        munmap(ReservedArea, ReservedSize);
+    if (MemoryFile >= 0)
+        close(MemoryFile);
+    ReservedArea = MemoryBase = nullptr;
+    FastMem9Start = FastMem7Start = nullptr;
+    MemoryFile = -1;
+}
+
+static bool InitFailed(const char* stage)
+{
+    fprintf(stderr, "[melonDS-ReARMed] JIT memory initialization failed: %s\n", stage);
+    ReleasePosixMemory();
+    return false;
+}
+#endif
+
+bool Init()
 {
 #if defined(__SWITCH__)
     MemoryBase = (u8*)aligned_alloc(0x1000, MemoryTotalSize);
@@ -741,15 +771,19 @@ void Init()
 
     u8* basePtr = MemoryBase;
 #else
-    // this used to be allocated with three different mmaps
-    // The idea was to give the OS more freedom where to position the buffers, 
-    // but something was bad about this so instead we take this vmem eating monster
-    // which seems to work better.
-    MemoryBase = (u8*)mmap(NULL, AddrSpaceSize*4, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
-    munmap(MemoryBase, AddrSpaceSize*4);
-    FastMem9Start = MemoryBase;
-    FastMem7Start = MemoryBase + AddrSpaceSize;
-    MemoryBase = MemoryBase + AddrSpaceSize*2;
+    // Backport the persistent reservation approach from upstream melonDS
+    // 99ce959913bd678781d066dc78a9e30e1daf5f05.
+    // Only replace pages inside this reservation with MAP_FIXED.
+    // The legacy mapping tables use 4 KiB pages.
+    if (sysconf(_SC_PAGESIZE) != 0x1000)
+        return InitFailed("unsupported host page size (requires 4 KiB)");
+    void* reservation = mmap(nullptr, ReservedSize, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (reservation == MAP_FAILED)
+        return InitFailed("mmap reservation");
+    ReservedArea = static_cast<u8*>(reservation);
+    FastMem9Start = ReservedArea;
+    FastMem7Start = ReservedArea + AddrSpaceSize;
+    MemoryBase = ReservedArea + 2 * AddrSpaceSize;
 
 #if defined(__ANDROID__)
     static void* libandroid = dlopen("libandroid.so", RTLD_LAZY | RTLD_LOCAL);
@@ -764,37 +798,44 @@ void Init()
     else
     {
         int fd = open(ASHMEM_DEVICE, O_RDWR);
-        ioctl(fd, ASHMEM_SET_NAME, "melondsfastmem");
-        ioctl(fd, ASHMEM_SET_SIZE, MemoryTotalSize);
+        if (fd < 0)
+            return InitFailed("open ashmem");
         MemoryFile = fd;
+        if (ioctl(fd, ASHMEM_SET_NAME, "melondsfastmem") < 0 ||
+            ioctl(fd, ASHMEM_SET_SIZE, MemoryTotalSize) < 0)
+            return InitFailed("configure ashmem");
     }
 #else
     char fastmemPidName[snprintf(NULL, 0, "/melondsfastmem%d", getpid()) + 1];
     sprintf(fastmemPidName, "/melondsfastmem%d", getpid());
     MemoryFile = shm_open(fastmemPidName, O_RDWR | O_CREAT | O_EXCL, 0600);
-    if (MemoryFile == -1)
-    {
-        printf("Failed to open memory using shm_open!");
-    }
+    if (MemoryFile < 0)
+        return InitFailed("shm_open");
     shm_unlink(fastmemPidName);
 #endif
+    if (MemoryFile < 0)
+        return InitFailed("shared memory");
+#if !defined(__ANDROID__)
     if (ftruncate(MemoryFile, MemoryTotalSize) < 0)
-    {
-        printf("Failed to allocate memory using ftruncate!");
-    }
+        return InitFailed("ftruncate");
+#endif
+    if (mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE,
+             MAP_SHARED | MAP_FIXED, MemoryFile, 0) == MAP_FAILED)
+        return InitFailed("mmap physical backing");
 
-    struct sigaction sa;
-    sa.sa_handler = nullptr;
+    struct sigaction sa = {};
     sa.sa_sigaction = &SigsegvHandler;
     sa.sa_flags = SA_SIGINFO;
     sigemptyset(&sa.sa_mask);
-    sigaction(SIGSEGV, &sa, &OldSaSegv);
+    if (sigaction(SIGSEGV, &sa, &OldSaSegv) != 0)
+        return InitFailed("sigaction SIGSEGV");
+    SegvHandlerInstalled = true;
 #ifdef __APPLE__
-    sigaction(SIGBUS, &sa, &OldSaBus);
+    if (sigaction(SIGBUS, &sa, &OldSaBus) != 0)
+        return InitFailed("sigaction SIGBUS");
+    BusHandlerInstalled = true;
 #endif
-
-    mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, 0);
-
+    fprintf(stderr, "[melonDS-ReARMed] JIT memory: persistent reservation ready\n");
     u8* basePtr = MemoryBase;
 #endif
     NDS::MainRAM = basePtr + MemBlockMainRAMOffset;
@@ -804,6 +845,7 @@ void Init()
     DSi::NWRAM_A = basePtr + MemBlockNWRAM_AOffset;
     DSi::NWRAM_B = basePtr + MemBlockNWRAM_BOffset;
     DSi::NWRAM_C = basePtr + MemBlockNWRAM_COffset;
+    return true;
 }
 
 void DeInit()
@@ -822,13 +864,7 @@ void DeInit()
 
     RemoveVectoredExceptionHandler(ExceptionHandlerHandle);
 #else
-    sigaction(SIGSEGV, &OldSaSegv, nullptr);
-#ifdef __APPLE__
-    sigaction(SIGBUS, &OldSaBus, nullptr);
-#endif
-
-    munmap(MemoryBase, MemoryTotalSize);
-    close(MemoryFile);
+    ReleasePosixMemory();
 #endif
 }
 
