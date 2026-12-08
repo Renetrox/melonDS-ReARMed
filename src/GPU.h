@@ -614,6 +614,8 @@ void SetPowerCnt(u32 val);
 
 extern bool SkipFrameDrawing;
 extern bool Experimental3DFrameskip;
+extern bool Skip3DFrame;
+extern bool PreferEarly3D;
 bool CanSkipFrameSafely();
 void StartFrame();
 void FinishFrame(u32 lines);

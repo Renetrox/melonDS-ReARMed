@@ -1009,6 +1009,8 @@ void DisplayFIFO(u32 x)
 
 bool SkipFrameDrawing = false;
 bool Experimental3DFrameskip = false;
+bool Skip3DFrame = false;
+bool PreferEarly3D = false;
 
 bool CanSkipFrameSafely()
 {

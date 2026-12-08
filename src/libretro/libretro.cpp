@@ -1,5 +1,6 @@
 #include <chrono>
 #include "FrameskipDiagnostics.h"
+#include "FrameskipCadence.h"
 #include <ctime>
 #include <string>
 #include <vector>
@@ -89,7 +90,11 @@ static unsigned frameskip_limit = 1;
 static bool frameskip_safe = true;
 static unsigned skipped_frames = 0;
 static bool frameskip_has_frame = false;
-static bool emulation_over_budget = false;
+static FrameskipCadence adaptive_cadence;
+static FrameskipMode independent_3d_mode = FrameskipMode::Disabled;
+static unsigned independent_3d_limit = 1;
+static unsigned skipped_3d_frames = 0;
+static bool coupled_3d_skip = false;
 
 static void fallback_log(enum retro_log_level level, const char *fmt, ...);
 
@@ -108,6 +113,9 @@ static void reset_frameskip_diagnostics()
    FrameskipDiagnostics::Avoided2DLines = 0;
    FrameskipDiagnostics::Skipped3DFrames = 0;
    FrameskipDiagnostics::Blocked3DFrames = 0;
+   FrameskipDiagnostics::Reused3DFrames = 0;
+   FrameskipDiagnostics::Early3DFrames = 0;
+   FrameskipDiagnostics::Wait3DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Render2DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Render3DNs.exchange(0, std::memory_order_relaxed);
 }
@@ -120,29 +128,37 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
 
    const auto render2D = Render2DNs.exchange(0, std::memory_order_relaxed);
    const auto render3D = Render3DNs.exchange(0, std::memory_order_relaxed);
+   const auto wait3D = Wait3DNs.exchange(0, std::memory_order_relaxed);
    using Milliseconds = std::chrono::duration<double, std::milli>;
    fallback_log(RETRO_LOG_INFO,
       "[melonDS] Frameskip: emulated=%u rendered=%u skipped=%u safe_blocked=%u "
       "2D_lines_avoided=%u 3D_skipped=%u 3D_safe_blocked=%u "
-      "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f\n",
+      "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f "
+       "3D_reused=%u 3D_early=%u 3D_wait_ms=%.3f adaptive_debt_ms=%.3f\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
       Skipped3DFrames, Blocked3DFrames,
       Milliseconds(diagnostics.emulation).count() / diagnostics.frames,
       Milliseconds(std::chrono::nanoseconds(render2D)).count(),
-      Milliseconds(std::chrono::nanoseconds(render3D)).count());
+      Milliseconds(std::chrono::nanoseconds(render3D)).count(), Reused3DFrames, Early3DFrames,
+       Milliseconds(std::chrono::nanoseconds(wait3D)).count(), adaptive_cadence.DebtMs());
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;
    Skipped3DFrames = 0;
    Blocked3DFrames = 0;
+   Reused3DFrames = 0;
+   Early3DFrames = 0;
 }
 
 static void reset_frameskip()
 {
    skipped_frames = 0;
    frameskip_has_frame = false;
-   emulation_over_budget = false;
+   adaptive_cadence.Reset();
+   skipped_3d_frames = 0;
+   GPU::Skip3DFrame = false;
+   GPU::PreferEarly3D = false;
 }
 
 static bool should_skip_frame()
@@ -155,7 +171,7 @@ static bool should_skip_frame()
    if (frameskip_safe && !GPU::CanSkipFrameSafely())
    {
       if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed) &&
-          (frameskip_mode == FrameskipMode::Fixed || emulation_over_budget))
+          (frameskip_mode == FrameskipMode::Fixed || adaptive_cadence.ShouldSkip()))
       {
          ++diagnostics.blocked;
          if (GPU::Experimental3DFrameskip)
@@ -164,7 +180,7 @@ static bool should_skip_frame()
       return false;
    }
 
-   return frameskip_mode == FrameskipMode::Fixed || emulation_over_budget;
+   return frameskip_mode == FrameskipMode::Fixed || adaptive_cadence.ShouldSkip();
 }
 
 
@@ -458,9 +474,27 @@ static void check_variables(bool init)
    frameskip_safe = safe;
 
    var = {"melonds_rearmed_experimental_3d_frameskip", nullptr};
-   GPU::Experimental3DFrameskip = mode != FrameskipMode::Disabled &&
+   const bool coupled = mode != FrameskipMode::Disabled &&
       environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled");
+   FrameskipMode independent = FrameskipMode::Disabled;
+   var = {"melonds_rearmed_3d_frameskip_mode", nullptr};
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "fixed")) independent = FrameskipMode::Fixed;
+      if (!strcmp(var.value, "adaptive")) independent = FrameskipMode::Adaptive;
+   }
+   unsigned limit3d = 1;
+   var = {"melonds_rearmed_3d_frameskip_limit", nullptr};
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value &&
+       var.value[0] >= '1' && var.value[0] <= '5' && !var.value[1])
+      limit3d = var.value[0] - '0';
+   if (init || independent != independent_3d_mode || limit3d != independent_3d_limit || coupled != coupled_3d_skip)
+      reset_frameskip();
+   independent_3d_mode = independent;
+   independent_3d_limit = limit3d;
+   coupled_3d_skip = coupled;
+   GPU::Experimental3DFrameskip = coupled || independent != FrameskipMode::Disabled;
 
    var = {"melonds_rearmed_experimental_simd_rasterizer", nullptr};
    GPU3D::RasterSIMD::Enabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
@@ -908,7 +942,13 @@ void retro_run(void)
    if (current_renderer != CurrentRenderer::None)
    {
       const bool skip = should_skip_frame();
-      const bool measure = !skip && frameskip_mode == FrameskipMode::Adaptive && !enable_opengl;
+      const bool software = current_renderer == CurrentRenderer::Software && !enable_opengl;
+      const bool want3d = software && frameskip_has_frame &&
+         independent_3d_mode != FrameskipMode::Disabled && skipped_3d_frames < independent_3d_limit &&
+         (independent_3d_mode == FrameskipMode::Fixed || adaptive_cadence.ShouldSkip());
+      const bool skip3d = want3d && GPU::CanSkipFrameSafely();
+      const bool measure = software && (frameskip_mode == FrameskipMode::Adaptive ||
+         independent_3d_mode == FrameskipMode::Adaptive);
       using Clock = std::chrono::steady_clock;
       const bool diagnose = FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed);
       const auto start = (measure || diagnose) ? Clock::now() : Clock::time_point{};
@@ -916,23 +956,29 @@ void retro_run(void)
          diagnostics.start = start;
 
       GPU::SkipFrameDrawing = skip;
+      GPU::Skip3DFrame = skip3d;
+      const bool nextFullMaySkip = frameskip_mode != FrameskipMode::Disabled &&
+         (skip ? skipped_frames + 1 : 0) < frameskip_limit;
+      const bool next3DMaySkip = independent_3d_mode != FrameskipMode::Disabled &&
+         (skip3d ? skipped_3d_frames + 1 : 0) < independent_3d_limit;
+      GPU::PreferEarly3D = software && !nextFullMaySkip && !next3DMaySkip;
       NDS::RunFrame();
       GPU::SkipFrameDrawing = false;
+      GPU::Skip3DFrame = false;
+      GPU::PreferEarly3D = false;
 
       const auto end = (measure || diagnose) ? Clock::now() : Clock::time_point{};
       if (measure)
-      {
-         // A DS frame is 560190 cycles at 32 MiHz.
-         constexpr std::chrono::duration<double> budget(560190.0 / (32.0 * 1024 * 1024));
-         emulation_over_budget = end - start > budget;
-      }
+         adaptive_cadence.Observe(std::chrono::duration<double, std::milli>(end - start).count());
       skipped_frames = skip ? skipped_frames + 1 : 0;
+      skipped_3d_frames = skip3d ? skipped_3d_frames + 1 : 0;
       frameskip_has_frame = true;
 
       if (diagnose)
       {
          ++diagnostics.frames;
          diagnostics.skipped += skip;
+         if (want3d && !skip3d) ++FrameskipDiagnostics::Blocked3DFrames;
          diagnostics.emulation += end - start;
          log_frameskip_diagnostics(end);
       }

@@ -198,6 +198,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "melonds_rearmed_3d_frameskip_mode", "Independent 3D Frameskip (Experimental)", NULL,
+      "Reuse the last completed 3D image while drawing current 2D graphics. Capture and FIFO override reuse. Software renderer only.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "fixed", "Fixed" }, { "adaptive", "Adaptive" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
+      "melonds_rearmed_3d_frameskip_limit", "Independent 3D Frameskip Limit", NULL,
+      "Maximum consecutive requests to reuse 3D pixels.",
+      NULL, "video",
+      { { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { NULL, NULL } },
+      "1"
+   },
+   {
       "melonds_rearmed_experimental_simd_rasterizer", "Experimental SIMD Rasterizer", NULL,
       "Use NEON or SSE2 in the software 3D rasterizer on supported CPUs.",
       NULL, "video",

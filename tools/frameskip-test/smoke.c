@@ -88,6 +88,12 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_rearmed_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_3d_frameskip_mode"))
+        {
+            const char *independent = getenv("MELONDS_TEST_3D_MODE");
+            v->value = independent ? independent : "disabled";
+        }
+        else if (!strcmp(v->key, "melonds_rearmed_3d_frameskip_limit")) v->value = "2";
         else if (!strcmp(v->key, "melonds_rearmed_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_experimental_neon")) v->value = neon ? "enabled" : "disabled";
 

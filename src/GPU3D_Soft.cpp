@@ -112,6 +112,8 @@ void SoftRenderer::Reset()
     WaitForRender();
     FrameDeferred = false;
     RasterValid = false;
+    LastRasterAvailable = false;
+    ReusedLines = false;
     memset(ColorBuffer, 0, BufferSize * 2 * 4);
     memset(DepthBuffer, 0, BufferSize * 2 * 4);
     memset(AttrBuffer, 0, BufferSize * 2 * 4);
@@ -1666,6 +1668,7 @@ void SoftRenderer::WaitForRender()
 {
     if (!RenderPending) return;
 
+    FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
     Platform::Semaphore_Wait(Sema_RenderDone);
     RenderPending = false;
 }
@@ -1676,7 +1679,10 @@ void SoftRenderer::VCount144()
     if (!FrameDeferred) return;
 
     if (DiscardedLines && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+    {
         ++FrameskipDiagnostics::Skipped3DFrames;
+        if (ReusedLines) ++FrameskipDiagnostics::Reused3DFrames;
+    }
     FrameDeferred = false;
     RasterValid = FrameIdentical;
 }
@@ -1685,7 +1691,7 @@ void SoftRenderer::ResolveDeferredFrame()
 {
     if (!FrameDeferred) return;
 
-    if (GPU::Experimental3DFrameskip && GPU::SkipFrameDrawing &&
+    if (GPU::Experimental3DFrameskip && (GPU::SkipFrameDrawing || GPU::Skip3DFrame) &&
         FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
         ++FrameskipDiagnostics::Blocked3DFrames;
     FrameDeferred = false;
@@ -1697,6 +1703,7 @@ void SoftRenderer::SyncRenderState()
     ResolveDeferredFrame();
     WaitForRender();
     RasterValid = false;
+    LastRasterAvailable = false;
 }
 
 void SoftRenderer::RenderFrame()
@@ -1714,8 +1721,13 @@ void SoftRenderer::RenderFrame()
     bool texPalChanged = GPU::MakeVRAMFlat_TexPalCoherent(texPalDirty);
 
     FrameIdentical = RasterValid && !(textureChanged || texPalChanged) && RenderFrameIdentical;
-    FrameDeferred = GPU::Experimental3DFrameskip;
+    const bool early = GPU::Experimental3DFrameskip && GPU::PreferEarly3D &&
+        RenderThreadRunning.load(std::memory_order_relaxed);
+    FrameDeferred = GPU::Experimental3DFrameskip && !early;
     DiscardedLines = false;
+    ReusedLines = false;
+    if (early && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Early3DFrames;
     if (!FrameDeferred)
     {
         timer.Pause();
@@ -1740,6 +1752,7 @@ void SoftRenderer::StartRasterization()
         RenderPolygons(false, &RenderPolygonRAM[0], RenderNumPolygons);
     }
     RasterValid = true;
+    LastRasterAvailable = true;
 }
 
 void SoftRenderer::RestartFrame()
@@ -1785,13 +1798,25 @@ void SoftRenderer::DiscardLine(int line)
 
 u32* SoftRenderer::GetLine(int line)
 {
+    // Reuse completed pixels only while no capture/FIFO needs current data.
+    if (FrameDeferred && GPU::Experimental3DFrameskip && GPU::Skip3DFrame &&
+        LastRasterAvailable && GPU::CanSkipFrameSafely())
+    {
+        DiscardedLines = true;
+        ReusedLines = true;
+        return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
+    }
     ResolveDeferredFrame();
     // If capture or FIFO use appears after earlier discarded lines, catch up
     // to the requested line before exposing the pixels to the 2D renderer.
-    while (RenderPending && line < 192 && ReadyLines <= line)
+    if (RenderPending && line < 192 && ReadyLines <= line)
     {
-        Platform::Semaphore_Wait(Sema_ScanlineCount);
-        ++ReadyLines;
+        FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+        do
+        {
+            Platform::Semaphore_Wait(Sema_ScanlineCount);
+            ++ReadyLines;
+        } while (ReadyLines <= line);
     }
 
     return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];

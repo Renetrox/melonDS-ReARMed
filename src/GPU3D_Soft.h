@@ -512,6 +512,8 @@ private:
     bool RasterValid = false;
     bool FrameDeferred = false;
     bool DiscardedLines = false;
+    bool LastRasterAvailable = false;
+    bool ReusedLines = false;
 
     // threading
 
