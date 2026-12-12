@@ -81,7 +81,8 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_experimental_neon")) v->value = neon ? "enabled" : "disabled";
 
-        if (!strcmp(v->key, "melonds_rearmed_frameskip")) v->value = mode;
+        if (!strcmp(v->key, "melonds_rearmed_touch_mode") || !strcmp(v->key, "melonds_touch_mode")) v->value = "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_limit")) v->value = "2";
         else if (!strcmp(v->key, "melonds_rearmed_boot_directly")) v->value = "enabled";

@@ -18,3 +18,10 @@ Los índices de LastStripPolygon y VertexRAM se calculaban dividiendo por sizeof
 
 ## Táctil analógico
 El modo predeterminado para configuraciones nuevas es Mouse + Joystick (derecho, R3). Seleccionar Joystick o Mouse + Joystick en configuraciones existentes que tengan Mouse. Touch Analog Stick permite derecho, izquierdo o ambos; Touch Button permite R3, L3 o Either. Si L3 se usa para el lápiz, deja de cerrar la tapa en ese modo. El cursor se centra al iniciar y respeta la pantalla inferior realmente visible (incluido el intercambio de pantallas). Se conserva Mouse y Touch por separado. No depende de X11. Si RetroArch convierte el analógico izquierdo a cruceta, desactivar Analog to Digital Type para esa prueba. Pendiente validación con mandos físicos.
+
+Prueba aislada del código de entrada real (callbacks simulados, no sustituye un mando físico):
+
+```sh
+c++ -std=c++17 -Isrc -Isrc/libretro -Isrc/libretro/libretro-common/include tools/input-test/touch.cpp src/libretro/input.cpp -o /tmp/melonds-touch-test
+/tmp/melonds-touch-test
+```
