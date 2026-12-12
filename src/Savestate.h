@@ -38,6 +38,7 @@ public:
     Savestate(const char* filename, bool save);
 #endif
     ~Savestate();
+    bool Finish();
 
     bool Error;
 
@@ -73,6 +74,7 @@ public:
 #endif
 
 private:
+    bool Finished = false;
 #ifdef __LIBRETRO__
     memstream_t* file;
 #else

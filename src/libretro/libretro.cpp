@@ -1256,7 +1256,10 @@ size_t retro_serialize_size(void)
    {
       Savestate state(data, MAX_SERIALIZE_TEST_SIZE, true);
       if (!state.Error && NDS::DoSavestate(&state) && !state.Error)
-         size = state.GetOffset();
+      {
+         const size_t offset = state.GetOffset();
+         if (state.Finish()) size = offset;
+      }
    }
    free(data);
    return size;
@@ -1269,7 +1272,7 @@ bool retro_serialize(void *data, size_t size)
    memset(data, 0, size);
    Savestate state(data, size, true);
    return !state.Error && NDS::DoSavestate(&state) && !state.Error &&
-      state.GetOffset() == size;
+      state.GetOffset() == size && state.Finish();
 }
 
 bool retro_unserialize(const void *data, size_t size)

@@ -89,7 +89,7 @@ Savestate::Savestate(const char* filename, bool save)
         if (fwrite(magic, 4, 1, file) != 1) Error = true;
         if (fwrite(&VersionMajor, 2, 1, file) != 1) Error = true;
         if (fwrite(&VersionMinor, 2, 1, file) != 1) Error = true;
-        fseek(file, 8, SEEK_CUR); // length to be fixed later
+        if (fseek(file, 8, SEEK_CUR) != 0) Error = true; // length to be fixed later
     }
     else
     {
@@ -163,6 +163,14 @@ Savestate::Savestate(const char* filename, bool save)
 
 Savestate::~Savestate()
 {
+    Finish();
+    if (file) fclose(file);
+}
+
+bool Savestate::Finish()
+{
+    if (Finished) return !Error;
+    Finished = true;
     if (!Error && Saving)
     {
         if (CurSection != 0xFFFFFFFF)
@@ -182,7 +190,7 @@ Savestate::~Savestate()
         if (fwrite(&len, 4, 1, file) != 1) Error = true;
     }
 
-    if (file) fclose(file);
+    return !Error;
 }
 
 void Savestate::Section(const char* magic)

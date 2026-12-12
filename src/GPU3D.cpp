@@ -487,16 +487,17 @@ void DoSavestate(Savestate* file)
     if (file->Saving)
     {
         u32 id;
-        if (LastStripPolygon) id = (u32)((LastStripPolygon - (&PolygonRAM[0])) / sizeof(Polygon));
+        if (LastStripPolygon) id = (u32)(LastStripPolygon - (&PolygonRAM[0]));
         else                  id = -1;
         file->Var32(&id);
     }
     else
     {
-        u32 id;
+        u32 id = 0xFFFFFFFF;
         file->Var32(&id);
         if (id == 0xFFFFFFFF) LastStripPolygon = NULL;
-        else          LastStripPolygon = &PolygonRAM[id];
+        else if (id < 2048*2) LastStripPolygon = &PolygonRAM[id];
+        else { LastStripPolygon = nullptr; file->Error = true; }
     }
 
     file->Var32(&CurRAMBank);
@@ -533,7 +534,7 @@ void DoSavestate(Savestate* file)
             {
                 Vertex* ptr = poly->Vertices[j];
                 u32 id;
-                if (ptr) id = (u32)((ptr - (&VertexRAM[0])) / sizeof(Vertex));
+                if (ptr) id = (u32)(ptr - (&VertexRAM[0]));
                 else     id = -1;
                 file->Var32(&id);
             }
@@ -545,7 +546,8 @@ void DoSavestate(Savestate* file)
                 u32 id = -1;
                 file->Var32(&id);
                 if (id == 0xFFFFFFFF) poly->Vertices[j] = NULL;
-                else          poly->Vertices[j] = &VertexRAM[id];
+                else if (id < 6144*2) poly->Vertices[j] = &VertexRAM[id];
+                else { poly->Vertices[j] = nullptr; file->Error = true; }
             }
         }
 
