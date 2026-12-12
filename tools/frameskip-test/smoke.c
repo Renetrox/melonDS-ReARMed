@@ -347,6 +347,10 @@ int main(int argc, char **argv)
     const struct retro_game_info game = {"frameskip.nds", rom, sizeof(rom), NULL};
     assert(load_game(&game));
     const bool probe_serialize = getenv("MELONDS_TEST_SERIALIZE") != NULL;
+    const bool roundtrip = getenv("MELONDS_TEST_ROUNDTRIP") != NULL;
+    void *saved = NULL;
+    size_t saved_size = 0;
+    uint32_t saved9 = 0, saved7 = 0;
     const uint32_t *counters = (const uint32_t *)((const uint8_t *)get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x1000);
     for (frame_number = 0; frame_number < FRAMES; ++frame_number)
     {
@@ -361,6 +365,25 @@ int main(int argc, char **argv)
             free(state);
             const uint8_t invalid[16] = {0};
             assert(!unserialize(invalid, sizeof(invalid)));
+        }
+        if (roundtrip && frame_number == 3)
+        {
+            saved_size = serialize_size();
+            saved = malloc(saved_size);
+            assert(saved_size && saved && serialize(saved, saved_size));
+            saved9 = counters[0]; saved7 = counters[1];
+        }
+        if (roundtrip && frame_number == 4)
+        {
+            assert(counters[0] != saved9 && counters[1] != saved7);
+            assert(unserialize(saved, saved_size));
+            assert(counters[0] == saved9 && counters[1] == saved7);
+            free(saved); saved = NULL;
+            audio_frames[frame_number] = 0;
+            audio_hash[frame_number] = 0;
+            video_hash[frame_number] = 0;
+            run();
+            assert(counters[0] != saved9 && counters[1] != saved7);
         }
         arm9_counter[frame_number] = counters[0];
         arm7_counter[frame_number] = counters[1];

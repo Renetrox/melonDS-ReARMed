@@ -69,8 +69,16 @@ void DeInit()
     FlushSecondaryBuffer();
     delete[] SecondaryBuffer;
     SecondaryBuffer = NULL;
-
-    Platform::Mutex_Free(SecondaryBufferLock);
+    SecondaryBufferLength = 0;
+    Buffer = nullptr;
+    Length = 0;
+    FlushVersion = PreviousFlushVersion = 0;
+    TimeAtLastFlushRequest = 0;
+    Path[0] = '\0';
+#ifndef __LIBRETRO__
+    if (SecondaryBufferLock) Platform::Mutex_Free(SecondaryBufferLock);
+    SecondaryBufferLock = nullptr;
+#endif
 }
 
 void Setup(const char* path, u8* buffer, u32 length)
@@ -103,13 +111,14 @@ void Setup(const char* path, u8* buffer, u32 length)
     if (path[0] != '\0')
     {
         FlushThread = Platform::Thread_Create(FlushThreadFunc);
-        FlushThreadRunning = true;
+        FlushThreadRunning = FlushThread != nullptr;
     }
 #endif
 }
 
 void RequestFlush()
 {
+    if (!Buffer || !SecondaryBuffer || !Length) return;
 #ifndef __LIBRETRO__
     Platform::Mutex_Lock(SecondaryBufferLock);
 #endif
@@ -152,10 +161,11 @@ void Flush()
 
 void FlushSecondaryBuffer(u8* dst, s32 dstLength)
 {
+    if (!SecondaryBuffer || !SecondaryBufferLength) return;
     // When flushing to a file, there's no point in re-writing the exact same data.
     if (!dst && !NeedsFlush()) return;
     // When flushing to memory, we don't know if dst already has any data so we only check that we CAN flush.
-    if (dst && dstLength < SecondaryBufferLength) return;
+    if (dst && (dstLength < 0 || static_cast<u32>(dstLength) < SecondaryBufferLength)) return;
 
 #ifndef __LIBRETRO__
     Platform::Mutex_Lock(SecondaryBufferLock);
@@ -188,13 +198,17 @@ bool NeedsFlush()
 
 void UpdateBuffer(u8* src, s32 srcLength)
 {
-    if (!src || srcLength != Length) return;
+    if (!src || !Buffer || !SecondaryBuffer || srcLength < 0 || static_cast<u32>(srcLength) != Length) return;
 
     // should we create a lock for the primary buffer? this method is not intended to be called from a secondary thread in the way Flush is
     memcpy(Buffer, src, srcLength);
+#ifndef __LIBRETRO__
     Platform::Mutex_Lock(SecondaryBufferLock);
+#endif
     memcpy(SecondaryBuffer, src, srcLength);
+#ifndef __LIBRETRO__
     Platform::Mutex_Unlock(SecondaryBufferLock);
+#endif
 
     PreviousFlushVersion = FlushVersion;
 }

@@ -49,6 +49,8 @@ static const u8* rom_data = nullptr;
 static size_t rom_size = 0;
 static std::vector<u8> owned_rom;
 static std::string rom_path;
+static bool nds_initialized = false;
+static bool content_loaded = false;
 
 GPU::RenderSettings video_settings;
 
@@ -212,6 +214,8 @@ void retro_init(void)
 
 void retro_deinit(void)
 {
+   free(screen_layout_data.buffer_ptr);
+   screen_layout_data.buffer_ptr = nullptr;
    libretro_supports_bitmasks = false;
    libretro_supports_option_categories = false;
 }
@@ -440,9 +444,14 @@ static bool load_rom()
 
 void retro_reset(void)
 {
+   if (!content_loaded) return;
    reset_frameskip();
    NDS::Reset();
-   load_rom();
+   if (!load_rom())
+   {
+      content_loaded = false;
+      log_cb(RETRO_LOG_ERROR, "[melonDS-ReARMed] Reset failed to reload content\n");
+   }
 }
 
 static void check_variables(bool init)
@@ -855,6 +864,11 @@ static void render_frame(void)
    else if(!enable_opengl)
    {
    #endif
+      if (!screen_layout_data.buffer_ptr)
+      {
+         log_cb(RETRO_LOG_ERROR, "[melonDS-ReARMed] Software screen buffer unavailable\n");
+         return;
+      }
       int frontbuf = GPU::FrontBuffer;
 
       if(screen_layout_data.hybrid)
@@ -900,6 +914,7 @@ static void render_frame(void)
 
 void retro_run(void)
 {
+   if (!content_loaded) return;
    update_input(&input_state);
 
    if (input_state.swap_screens_btn != swapped_screens)
@@ -1115,6 +1130,12 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       static_cast<int>(Config::JIT_Enable), static_cast<int>(Config::JIT_FastMemory));
 #endif
 
+   if (!enable_opengl && !screen_layout_data.buffer_ptr)
+   {
+      log_cb(RETRO_LOG_ERROR, "[melonDS-ReARMed] Could not allocate screen buffer\n");
+      return false;
+   }
+
    // Initialize the opengl state if needed
 #ifdef HAVE_OPENGL
    if (enable_opengl)
@@ -1128,6 +1149,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       return false;
    }
 
+   nds_initialized = true;
    char game_name[256];
    strlcpy(game_name, info->path && *info->path ? path_basename(info->path) : "content", sizeof(game_name));
    path_remove_extension(game_name);
@@ -1186,6 +1208,7 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       }
    }
 
+   content_loaded = true;
    log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] Content initialized\n");
    return true;
 }
@@ -1197,7 +1220,9 @@ bool retro_load_game(const struct retro_game_info *info)
 
 void retro_unload_game(void)
 {
-   NDS::DeInit();
+   content_loaded = false;
+   if (nds_initialized) NDS::DeInit();
+   nds_initialized = false;
    current_renderer = CurrentRenderer::None;
    reset_frameskip();
    rom_data = nullptr;
@@ -1224,47 +1249,32 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
 
 size_t retro_serialize_size(void)
 {
-   if (NDS::ConsoleType == 0)
+   if (!content_loaded || NDS::ConsoleType != 0) return 0;
+   void* data = malloc(MAX_SERIALIZE_TEST_SIZE);
+   if (!data) return 0;
+   size_t size = 0;
    {
-      // Create the dummy savestate
-      void* data = malloc(MAX_SERIALIZE_TEST_SIZE);
-      Savestate* savestate = new Savestate(data, MAX_SERIALIZE_TEST_SIZE, true);
-      NDS::DoSavestate(savestate);
-      // Find the offset to find the current static filesize
-      size_t size = savestate->GetOffset();
-      // Free
-      delete savestate;
-      free(data);
-
-      return size;
+      Savestate state(data, MAX_SERIALIZE_TEST_SIZE, true);
+      if (!state.Error && NDS::DoSavestate(&state) && !state.Error)
+         size = state.GetOffset();
    }
-   else
-   {
-      log_cb(RETRO_LOG_WARN, "Savestates unsupported in DSi mode.\n");
-      return 0;
-   }
-
+   free(data);
+   return size;
 }
 
 bool retro_serialize(void *data, size_t size)
 {
-   if (NDS::ConsoleType == 0)
-   {
-      Savestate* savestate = new Savestate(data, size, true);
-      NDS::DoSavestate(savestate);
-      delete savestate;
-
-      return true;
-   }
-   else
-   {
-      log_cb(RETRO_LOG_WARN, "Savestates unsupported in DSi mode.\n");
+   if (!content_loaded || NDS::ConsoleType != 0 || !data || size < 16)
       return false;
-   }
+   memset(data, 0, size);
+   Savestate state(data, size, true);
+   return !state.Error && NDS::DoSavestate(&state) && !state.Error &&
+      state.GetOffset() == size;
 }
 
 bool retro_unserialize(const void *data, size_t size)
 {
+   if (!content_loaded) return false;
    if (NDS::ConsoleType == 0)
    {
       if (!data || size < 16)

@@ -68,7 +68,7 @@ public:
 #ifdef __LIBRETRO__
     uint64_t GetOffset()
     {
-        return memstream_pos(file);
+        return file ? memstream_pos(file) : 0;
     }
 #endif
 

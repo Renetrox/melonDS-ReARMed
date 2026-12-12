@@ -23,8 +23,8 @@
 
 #ifdef __LIBRETRO__
 #define fclose(stream) memstream_close(stream)
-#define fread(data, len, count, stream) memstream_read(stream, data, len)
-#define fwrite(data, len, count, stream) memstream_write(stream, data, len)
+#define fread(data, len, count, stream) (memstream_read(stream, data, len) == (len) ? (count) : 0)
+#define fwrite(data, len, count, stream) (memstream_write(stream, data, len) == (len) ? (count) : 0)
 #define fseek(stream, offset, mask) memstream_seek(stream, offset, mask)
 #define ftell(stream) memstream_pos(stream)
 #endif
@@ -86,9 +86,9 @@ Savestate::Savestate(const char* filename, bool save)
         VersionMajor = SAVESTATE_MAJOR;
         VersionMinor = SAVESTATE_MINOR;
 
-        fwrite(magic, 4, 1, file);
-        fwrite(&VersionMajor, 2, 1, file);
-        fwrite(&VersionMinor, 2, 1, file);
+        if (fwrite(magic, 4, 1, file) != 1) Error = true;
+        if (fwrite(&VersionMajor, 2, 1, file) != 1) Error = true;
+        if (fwrite(&VersionMinor, 2, 1, file) != 1) Error = true;
         fseek(file, 8, SEEK_CUR); // length to be fixed later
     }
     else
@@ -113,14 +113,14 @@ Savestate::Savestate(const char* filename, bool save)
 #endif
 
         u32 len;
-        fseek(file, 0, SEEK_END);
+        if (fseek(file, 0, SEEK_END) != 0) Error = true;
         len = (u32)ftell(file);
-        fseek(file, 0, SEEK_SET);
+        if (fseek(file, 0, SEEK_SET) != 0) Error = true;
 
         u32 buf = 0;
 
-        fread(&buf, 4, 1, file);
-        if (memcmp(&buf, magic, sizeof(buf)) != 0)
+        if (fread(&buf, 4, 1, file) != 1) Error = true;
+        if (Error || memcmp(&buf, magic, sizeof(buf)) != 0)
         {
             printf("savestate: invalid magic %08X\n", buf);
             Error = true;
@@ -130,7 +130,7 @@ Savestate::Savestate(const char* filename, bool save)
         VersionMajor = 0;
         VersionMinor = 0;
 
-        fread(&VersionMajor, 2, 1, file);
+        if (fread(&VersionMajor, 2, 1, file) != 1) Error = true;
         if (VersionMajor != SAVESTATE_MAJOR)
         {
             printf("savestate: bad version major %d, expecting %d\n", VersionMajor, SAVESTATE_MAJOR);
@@ -138,7 +138,7 @@ Savestate::Savestate(const char* filename, bool save)
             return;
         }
 
-        fread(&VersionMinor, 2, 1, file);
+        if (fread(&VersionMinor, 2, 1, file) != 1) Error = true;
         if (VersionMinor > SAVESTATE_MINOR)
         {
             printf("savestate: state from the future, %d > %d\n", VersionMinor, SAVESTATE_MINOR);
@@ -147,7 +147,7 @@ Savestate::Savestate(const char* filename, bool save)
         }
 
         buf = 0;
-        fread(&buf, 4, 1, file);
+        if (fread(&buf, 4, 1, file) != 1) Error = true;
         if (buf != len)
         {
             printf("savestate: bad length %d\n", buf);
@@ -155,7 +155,7 @@ Savestate::Savestate(const char* filename, bool save)
             return;
         }
 
-        fseek(file, 4, SEEK_CUR);
+        if (fseek(file, 4, SEEK_CUR) != 0) Error = true;
     }
 
     CurSection = -1;
@@ -168,18 +168,18 @@ Savestate::~Savestate()
         if (CurSection != 0xFFFFFFFF)
         {
             u32 pos = (u32)ftell(file);
-            fseek(file, CurSection+4, SEEK_SET);
+            if (fseek(file, CurSection+4, SEEK_SET) != 0) Error = true;
 
             u32 len = pos - CurSection;
-            fwrite(&len, 4, 1, file);
+            if (fwrite(&len, 4, 1, file) != 1) Error = true;
 
-            fseek(file, pos, SEEK_SET);
+            if (fseek(file, pos, SEEK_SET) != 0) Error = true;
         }
 
-        fseek(file, 0, SEEK_END);
+        if (fseek(file, 0, SEEK_END) != 0) Error = true;
         u32 len = (u32)ftell(file);
-        fseek(file, 8, SEEK_SET);
-        fwrite(&len, 4, 1, file);
+        if (fseek(file, 8, SEEK_SET) != 0) Error = true;
+        if (fwrite(&len, 4, 1, file) != 1) Error = true;
     }
 
     if (file) fclose(file);
@@ -194,43 +194,47 @@ void Savestate::Section(const char* magic)
         if (CurSection != 0xFFFFFFFF)
         {
             u32 pos = (u32)ftell(file);
-            fseek(file, CurSection+4, SEEK_SET);
+            if (fseek(file, CurSection+4, SEEK_SET) != 0) Error = true;
 
             u32 len = pos - CurSection;
-            fwrite(&len, 4, 1, file);
+            if (fwrite(&len, 4, 1, file) != 1) Error = true;
 
-            fseek(file, pos, SEEK_SET);
+            if (fseek(file, pos, SEEK_SET) != 0) Error = true;
         }
 
         CurSection = (u32)ftell(file);
 
-        fwrite(magic, 4, 1, file);
-        fseek(file, 12, SEEK_CUR);
+        if (fwrite(magic, 4, 1, file) != 1) Error = true;
+        if (fseek(file, 12, SEEK_CUR) != 0) Error = true;
     }
     else
     {
-        fseek(file, 0x10, SEEK_SET);
+        if (fseek(file, 0x10, SEEK_SET) != 0) Error = true;
 
         for (;;)
         {
             u32 buf = 0;
 
-            fread(&buf, 4, 1, file);
+            if (fread(&buf, 4, 1, file) != 1) Error = true;
             if (memcmp(&buf, magic, sizeof(buf)) != 0)
             {
-                if (buf == 0)
+                if (Error || buf == 0)
                 {
                     printf("savestate: section %s not found. blarg\n", magic);
+                    Error = true;
                     return;
                 }
 
                 buf = 0;
-                fread(&buf, 4, 1, file);
-                fseek(file, buf-8, SEEK_CUR);
+                if (fread(&buf, 4, 1, file) != 1 || buf < 16 || fseek(file, buf-8, SEEK_CUR) != 0)
+                {
+                    Error = true;
+                    return;
+                }
                 continue;
             }
 
-            fseek(file, 12, SEEK_CUR);
+            if (fseek(file, 12, SEEK_CUR) != 0) Error = true;
             break;
         }
     }
@@ -242,11 +246,11 @@ void Savestate::Var8(u8* var)
 
     if (Saving)
     {
-        fwrite(var, 1, 1, file);
+        if (fwrite(var, 1, 1, file) != 1) Error = true;
     }
     else
     {
-        fread(var, 1, 1, file);
+        if (fread(var, 1, 1, file) != 1) Error = true;
     }
 }
 
@@ -256,11 +260,11 @@ void Savestate::Var16(u16* var)
 
     if (Saving)
     {
-        fwrite(var, 2, 1, file);
+        if (fwrite(var, 2, 1, file) != 1) Error = true;
     }
     else
     {
-        fread(var, 2, 1, file);
+        if (fread(var, 2, 1, file) != 1) Error = true;
     }
 }
 
@@ -270,11 +274,11 @@ void Savestate::Var32(u32* var)
 
     if (Saving)
     {
-        fwrite(var, 4, 1, file);
+        if (fwrite(var, 4, 1, file) != 1) Error = true;
     }
     else
     {
-        fread(var, 4, 1, file);
+        if (fread(var, 4, 1, file) != 1) Error = true;
     }
 }
 
@@ -284,11 +288,11 @@ void Savestate::Var64(u64* var)
 
     if (Saving)
     {
-        fwrite(var, 8, 1, file);
+        if (fwrite(var, 8, 1, file) != 1) Error = true;
     }
     else
     {
-        fread(var, 8, 1, file);
+        if (fread(var, 8, 1, file) != 1) Error = true;
     }
 }
 
@@ -302,22 +306,22 @@ void Savestate::Bool32(bool* var)
     }
     else
     {
-        u32 val;
+        u32 val = 0;
         Var32(&val);
-        *var = val != 0;
+        if (!Error) *var = val != 0;
     }
 }
 
 void Savestate::VarArray(void* data, u32 len)
 {
-    if (Error) return;
+    if (Error || !len) return;
 
     if (Saving)
     {
-        fwrite(data, len, 1, file);
+        if (fwrite(data, len, 1, file) != 1) Error = true;
     }
     else
     {
-        fread(data, len, 1, file);
+        if (fread(data, len, 1, file) != 1) Error = true;
     }
 }

@@ -208,7 +208,7 @@ void update_screenlayout(ScreenLayout layout, ScreenLayoutData *data, bool openg
             if(data->buffer_ptr != nullptr) free(data->buffer_ptr);
             data->buffer_ptr = (uint16_t*)malloc(new_size);
 
-            memset(data->buffer_ptr, 0, new_size);
+            if (data->buffer_ptr) memset(data->buffer_ptr, 0, new_size);
         }
     }
 }

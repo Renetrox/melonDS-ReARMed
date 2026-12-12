@@ -61,6 +61,8 @@ void SoftRenderer::StopRenderThread()
 void SoftRenderer::SetupRenderThread()
 {
     WaitForRender();
+    if (!Sema_RenderStart || !Sema_RenderDone || !Sema_ScanlineCount)
+        Threaded = false;
     if (Threaded)
     {
         if (!RenderThreadRunning.load(std::memory_order_relaxed))
