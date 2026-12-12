@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "input.h"
 #include "libretro_state.h"
 #include "utils.h"
@@ -10,9 +11,66 @@ static bool has_touched = false;
 
 #define ADD_KEY_TO_MASK(key, i, bits) if (bits & (1 << key)) input_mask &= ~(1 << i); else input_mask |= (1 << i);
 
+static bool joystick_enabled(const InputState *state)
+{
+   return state->current_touch_mode == TouchMode::Joystick ||
+          state->current_touch_mode == TouchMode::MouseJoystick;
+}
+
+static bool touch_visible()
+{
+   return screen_layout_data.enable_bottom_screen &&
+          screen_layout_data.displayed_layout != ScreenLayout::TopOnly &&
+          !(screen_layout_data.displayed_layout == ScreenLayout::HybridTop &&
+            screen_layout_data.hybrid_small_screen == SmallScreenLayout::SmallScreenTop);
+}
+
 bool cursor_enabled(InputState *state)
 {
-   return state->current_touch_mode == TouchMode::Mouse || state->current_touch_mode == TouchMode::Joystick;
+   return touch_visible() && (state->current_touch_mode == TouchMode::Mouse ||
+                             joystick_enabled(state));
+}
+
+void reset_input_state()
+{
+   input_state = InputState{};
+   has_touched = false;
+   input_mask = 0xFFF;
+}
+
+static int axis_delta(int value)
+{
+   constexpr int deadzone = 4096;
+   const int magnitude = std::abs(value);
+   if (magnitude <= deadzone) return 0;
+   const int speed = 1 + (magnitude - deadzone - 1) * 15 / (32768 - deadzone);
+   return value < 0 ? -speed : speed;
+}
+
+static int read_axis(const InputState *state, unsigned axis)
+{
+   int right = 0, left = 0;
+   if (state->touch_stick != TouchStick::Left)
+      right = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, axis);
+   if (state->touch_stick != TouchStick::Right)
+      left = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, axis);
+   return axis_delta(std::abs(left) > std::abs(right) ? left : right);
+}
+
+static void move_mouse(InputState *state)
+{
+   state->touch_x = Clamp(state->touch_x + input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), 0, VIDEO_WIDTH - 1);
+   state->touch_y = Clamp(state->touch_y + input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y), 0, VIDEO_HEIGHT - 1);
+   state->touching = !!input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT);
+}
+
+static void move_joystick(InputState *state, u32 buttons)
+{
+   state->touch_x = Clamp(state->touch_x + read_axis(state, RETRO_DEVICE_ID_ANALOG_X), 0, VIDEO_WIDTH - 1);
+   state->touch_y = Clamp(state->touch_y + read_axis(state, RETRO_DEVICE_ID_ANALOG_Y), 0, VIDEO_HEIGHT - 1);
+   const bool right_click = state->touch_click != TouchClick::L3 && (buttons & (1u << RETRO_DEVICE_ID_JOYPAD_R3));
+   const bool left_click = state->touch_click != TouchClick::R3 && (buttons & (1u << RETRO_DEVICE_ID_JOYPAD_L3));
+   state->touching = state->touching || right_click || left_click;
 }
 
 void update_input(InputState *state)
@@ -48,7 +106,8 @@ void update_input(InputState *state)
 
    NDS::SetKeyMask(input_mask);
 
-   bool lid_closed_btn = !!input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
+   const bool l3_is_touch = joystick_enabled(state) && state->touch_click != TouchClick::R3;
+   bool lid_closed_btn = !l3_is_touch && (joypad_bits & (1u << RETRO_DEVICE_ID_JOYPAD_L3));
    if(lid_closed_btn != state->lid_closed)
    {
       NDS::SetLidClosed(lid_closed_btn);
@@ -58,7 +117,8 @@ void update_input(InputState *state)
    state->holding_noise_btn = !!input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2);
    state->swap_screens_btn = !!input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2);
 
-   if(current_screen_layout != ScreenLayout::TopOnly)
+   state->touching = false;
+   if(touch_visible())
    {
       switch(state->current_touch_mode)
       {
@@ -66,16 +126,11 @@ void update_input(InputState *state)
             state->touching = false;
             break;
          case TouchMode::Mouse:
-            {
-               int16_t mouse_x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
-               int16_t mouse_y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
-
-               state->touching = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT);
-
-               state->touch_x = Clamp(state->touch_x + mouse_x, 0, VIDEO_WIDTH - 1);
-               state->touch_y = Clamp(state->touch_y + mouse_y, 0, VIDEO_HEIGHT - 1);
-            }
-
+            move_mouse(state);
+            break;
+         case TouchMode::MouseJoystick:
+            move_mouse(state);
+            move_joystick(state, joypad_bits);
             break;
          case TouchMode::Touch:
             if(input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED))
@@ -104,14 +159,7 @@ void update_input(InputState *state)
 
             break;
          case TouchMode::Joystick:
-            int16_t joystick_x = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) / 2048;
-            int16_t joystick_y = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) / 2048;
-
-            state->touch_x = Clamp(state->touch_x + joystick_x, 0, VIDEO_WIDTH - 1);
-            state->touch_y = Clamp(state->touch_y + joystick_y, 0, VIDEO_HEIGHT - 1);
-
-            state->touching = !!input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3);
-
+            move_joystick(state, joypad_bits);
             break;
       }
    }

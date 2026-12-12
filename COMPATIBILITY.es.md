@@ -15,3 +15,6 @@ El archivo .info describe la compilación de software del módulo RetroPie; pued
 
 ## Corrección adicional de estados 3D
 Los índices de LastStripPolygon y VertexRAM se calculaban dividiendo por sizeof después de una resta de punteros tipados. La resta ya devuelve elementos. Se corrige la doble división y se comprueban los índices al cargar. El formato conserva su versión, pero los estados antiguos pueden contener índices erróneos que no se pueden reconstruir. Crear estados nuevos; no sobrescribir respaldos anteriores. Se comprueba también la finalización del encabezado antes de indicar éxito.
+
+## Táctil analógico
+El modo predeterminado para configuraciones nuevas es Mouse + Joystick (derecho, R3). Seleccionar Joystick o Mouse + Joystick en configuraciones existentes que tengan Mouse. Touch Analog Stick permite derecho, izquierdo o ambos; Touch Button permite R3, L3 o Either. Si L3 se usa para el lápiz, deja de cerrar la tapa en ese modo. El cursor se centra al iniciar y respeta la pantalla inferior realmente visible (incluido el intercambio de pantallas). Se conserva Mouse y Touch por separado. No depende de X11. Si RetroArch convierte el analógico izquierdo a cruceta, desactivar Analog to Digital Type para esa prueba. Pendiente validación con mandos físicos.

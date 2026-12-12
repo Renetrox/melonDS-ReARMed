@@ -363,17 +363,48 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_touch_mode",
       "Touch Mode",
       NULL,
-      "Choose mode for interactions with the touch screen.",
+      "Mouse and Joystick can be used together. Joystick moves the stylus; press R3 (or the configured Touch Button) to touch. Existing Mouse-only settings remain valid.",
       NULL,
       "screen",
       {
          { "Mouse",    NULL },
          { "Touch",    NULL },
          { "Joystick", NULL },
+         { "Mouse + Joystick", NULL },
          { "disabled", NULL },
          { NULL, NULL },
       },
-      "Mouse"
+      "Mouse + Joystick"
+   },
+   {
+      "melonds_rearmed_touch_stick",
+      "Touch Analog Stick",
+      NULL,
+      "Select the right, left or both analog sticks. When using the left stick, disable RetroArch Analog to Digital mapping if it interferes with DS direction buttons.",
+      NULL,
+      "screen",
+      {
+         { "Right", NULL },
+         { "Left", NULL },
+         { "Both", NULL },
+         { NULL, NULL },
+      },
+      "Right"
+   },
+   {
+      "melonds_rearmed_touch_click",
+      "Touch Button",
+      NULL,
+      "Choose which stick click presses the stylus. L3 and Either replace the close-lid action on L3 while joystick touch is enabled.",
+      NULL,
+      "screen",
+      {
+         { "R3", NULL },
+         { "L3", NULL },
+         { "Either", NULL },
+         { NULL, NULL },
+      },
+      "R3"
    },
    {
       "melonds_rearmed_swapscreen_mode",

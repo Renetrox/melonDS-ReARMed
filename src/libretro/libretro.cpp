@@ -210,6 +210,7 @@ void retro_init(void)
       strlcpy(retro_saves_directory, dir, sizeof(retro_saves_directory));
 
    initialize_screnlayout_data(&screen_layout_data);
+   reset_input_state();
 }
 
 void retro_deinit(void)
@@ -629,7 +630,7 @@ static void check_variables(bool init)
    }
 #endif
 
-   TouchMode new_touch_mode = TouchMode::Disabled;
+   TouchMode new_touch_mode = TouchMode::MouseJoystick;
 
    var.key = "melonds_rearmed_touch_mode";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -640,6 +641,23 @@ static void check_variables(bool init)
          new_touch_mode = TouchMode::Touch;
       else if (!strcmp(var.value, "Joystick"))
          new_touch_mode = TouchMode::Joystick;
+      else if (!strcmp(var.value, "disabled"))
+         new_touch_mode = TouchMode::Disabled;
+   }
+
+   input_state.touch_stick = TouchStick::Right;
+   var = {"melonds_rearmed_touch_stick", nullptr};
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "Left")) input_state.touch_stick = TouchStick::Left;
+      else if (!strcmp(var.value, "Both")) input_state.touch_stick = TouchStick::Both;
+   }
+   input_state.touch_click = TouchClick::R3;
+   var = {"melonds_rearmed_touch_click", nullptr};
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "L3")) input_state.touch_click = TouchClick::L3;
+      else if (!strcmp(var.value, "Either")) input_state.touch_click = TouchClick::Either;
    }
 
 #ifdef HAVE_OPENGL
@@ -902,7 +920,7 @@ static void render_frame(void)
          if(screen_layout_data.enable_bottom_screen)
             copy_screen(&screen_layout_data, GPU::Framebuffer[frontbuf][1], screen_layout_data.bottom_screen_offset);
 
-         if(cursor_enabled(&input_state) && current_screen_layout != ScreenLayout::TopOnly)
+         if(cursor_enabled(&input_state))
             draw_cursor(&screen_layout_data, input_state.touch_x, input_state.touch_y);
 
          video_cb((uint8_t*)screen_layout_data.buffer_ptr, screen_layout_data.buffer_width, screen_layout_data.buffer_height, screen_layout_data.buffer_width * sizeof(uint32_t));
@@ -1100,8 +1118,10 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
       { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Make microphone noise" },
       { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Swap screens" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Close lid" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3, "Touch joystick" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Close lid / Touch (optional)" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3, "Touch (press stylus)" },
+       { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Touch left stick X (optional)" },
+       { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Touch left stick Y (optional)" },
       { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Touch joystick X" },
       { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Touch joystick Y" },
       { 0 },
@@ -1222,6 +1242,7 @@ void retro_unload_game(void)
 {
    content_loaded = false;
    if (nds_initialized) NDS::DeInit();
+   reset_input_state();
    nds_initialized = false;
    current_renderer = CurrentRenderer::None;
    reset_frameskip();
