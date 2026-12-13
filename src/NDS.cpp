@@ -27,6 +27,7 @@
 #include "DMA.h"
 #include "FIFO.h"
 #include "GPU.h"
+#include "FrameskipDiagnostics.h"
 #include "SPU.h"
 #include "SPI.h"
 #include "RTC.h"
@@ -1008,7 +1009,10 @@ u32 RunFrame()
                     ARM9->ExecuteJIT();
                 else
 #endif
+                {
+                    FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::ARM9InterpreterNs);
                     ARM9->Execute();
+                }
             }
 
             RunTimers(0);
@@ -1036,7 +1040,10 @@ u32 RunFrame()
                         ARM7->ExecuteJIT();
                     else
 #endif
+                    {
+                        FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::ARM7InterpreterNs);
                         ARM7->Execute();
+                    }
                 }
 
                 RunTimers(1);

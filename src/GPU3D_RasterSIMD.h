@@ -51,23 +51,28 @@ inline void FillRow(u32* colors, u32* depths, u32* attrs, u32 color, u32 depth, 
     const auto c = vdupq_n_u32(color);
     const auto z = vdupq_n_u32(depth);
     const auto a = vdupq_n_u32(attr);
+    // As in DeSmuME's SSE2 clear, broadcast once and fill 16 pixels
+    // in each plane per iteration. The renderer's padded rows are unaligned.
+    const uint32x4x4_t colors16 = {{c, c, c, c}};
+    const uint32x4x4_t depths16 = {{z, z, z, z}};
+    const uint32x4x4_t attrs16 = {{a, a, a, a}};
+    for (int x = 0; x < 256; x += 16)
+    {
+        vst1q_u32_x4(colors + x, colors16);
+        vst1q_u32_x4(depths + x, depths16);
+        vst1q_u32_x4(attrs + x, attrs16);
+    }
 #else
     const auto c = _mm_set1_epi32(color);
     const auto z = _mm_set1_epi32(depth);
     const auto a = _mm_set1_epi32(attr);
-#endif
     for (int x = 0; x < 256; x += 4)
     {
-#ifdef MELONDS_RASTER_NEON
-        vst1q_u32(colors + x, c);
-        vst1q_u32(depths + x, z);
-        vst1q_u32(attrs + x, a);
-#else
         _mm_storeu_si128(reinterpret_cast<__m128i*>(colors + x), c);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(depths + x), z);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(attrs + x), a);
-#endif
     }
+#endif
 }
 
 // Each 32-bit lane is a pixel. Split even and odd channels into 16-bit

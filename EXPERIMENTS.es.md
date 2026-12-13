@@ -117,6 +117,68 @@ El binario de esta rama se llama `melonds_rearmed_libretro.so`, el nombre de bib
 
 Para investigar cierres en ARM64, el núcleo registra las opciones efectivas y las etapas de inicialización con el prefijo `[melonDS-ReARMed]`. No se ha confirmado aún la causa del cierre en Orange Pi 4A. Las pruebas de equivalencia de la fase SIMD deben repetirse en ARM64, así como las mediciones de rendimiento. No se consideran completadas por la compilación del visor de Craft Anything.
 
+## Composición 2D y reutilización 3D
+
+En el renderizador por software AArch64, **Experimental ARM64 NEON** también
+procesa la mezcla alfa EVA/EVB de fondos y objetos opacos en grupos de cuatro
+píxeles. La máscara de ventana y las dos máscaras de destino se aplican por
+píxel. Los grupos con sprites semitransparentes o píxeles 3D conservan la
+composición escalar. Se omiten la aritmética de brillo con factor cero y la
+composición de líneas con los bits de control de efectos a cero.
+
+Los extractos AArch64 de DraStic muestran aritmética entera y escrituras
+agrupadas. La función exacta de esos bloques sigue abierta. En lr-desmume,
+`SoftRasterizerRenderer_SSE2::ClearUsingValues_Execute` confirma el patrón
+de difusión de constantes y avance de 16 píxeles. melonDS emplea ese mismo
+ancho para escribir los planos de color, profundidad y atributos con NEON.
+[Véase el análisis de DraStic](../Rasterizer-Optimization.md) y [el código
+SSE2 de lr-desmume](../lr-desmume/desmume/src/rasterize.cpp).
+
+El marcado de bordes NEON descarta grupos sin candidatos. El suavizado SIMD existente sigue activo al
+habilitar la opción 3D. La densidad de niebla depende de búsquedas por píxel y
+el borrado por imagen debe resolver el mapeo de VRAM, por lo que ambas rutas
+siguen siendo escalares. El renderizador reutiliza un cuadro 3D que ya había
+identificado como idéntico sin arrancar al trabajador ni publicar semáforos
+de línea. Los cuadros nuevos conservan la entrega por línea para la captura.
+
+**Frameskip Diagnostics** añade tiempos acumulados separados de los intérpretes
+ARM9 y ARM7 a los tiempos de renderizado 2D y 3D existentes. Los tiempos de CPU
+excluyen las ejecuciones del recompilador. El tiempo de la GPU 3D corresponde
+al renderizado, incluida la preparación de VRAM, y puede solaparse con el de la
+CPU cuando se usa el trabajador. Las opciones experimentales y los diagnósticos
+siguen desactivados por defecto.
+
+La prueba del rasterizador pasó en x86_64 nativo y AArch64 bajo QEMU.
+Las sondas Libretro compararon vídeo, audio, contadores ARM y captura con
+rasterizado síncrono y en segundo plano, además de salto fijo con captura
+tardía. En AArch64 también se comprobó el brillo para todos los valores RGB666
+y la mezcla de pares de canales de 6 bits con los pesos EVA/EVB de 0 a 16.
+Los tiempos por subsistema se comprobaron con el intérprete activado.
+`rebuild_check` validó la compilación y la captura del visor en el anfitrión
+x86_64. El binario ARM64 comprobado bajo QEMU está en
+`build/aarch64/melonds_rearmed_libretro.so`.
+
+## Fase 2 de DraStic para Cortex-A55
+
+La rama `test/drastic-phase-2` usa como referencia la metodología de DSperate y su recompilador ARM→AArch64. DSperate y melonDS tienen licencias compatibles GPLv3. Las rutas de esta fase se implementaron sobre el rasterizador de melonDS. [Metodología y mediciones](https://github.com/beebono/DSperate/blob/main/docs/techniques/00-method-and-measurements.md) · [Recompilador](https://github.com/beebono/DSperate/blob/main/docs/techniques/01-arm-to-aarch64-jit.md)
+
+| Área | Comparación e implementación |
+| --- | --- |
+| Trabajadores 3D | DSperate reparte el raster entre tres trabajadores. melonDS solapa la emulación con un trabajador de software. Sus pendientes avanzan entre líneas y las máscaras de sombra conservan estado. El marcado de bordes consulta las líneas vecinas. La clasificación por franjas reduce trabajo dentro de ese trabajador y deja esas dependencias en orden. |
+| Clasificación | melonDS ya recorta y ordena en `GPU3D.cpp`, con reglas de orden para opacos y translúcidos. Ahora el raster agrupa por franjas de ocho líneas, descarta los degenerados durante la preparación y recorre en el orden de la lista recibida. Las líneas horizontales siguen cubriendo una línea. |
+| Texturas | DSperate cachea texturas decodificadas. melonDS decodifica texeles en el bucle de píxeles. La fase añade una caché acotada de cuatro colores decodificados por descriptor de paleta comprimida. Los selectores y descriptores se leen de la copia de VRAM de cada cuadro, y la imagen aplanada de las paletas invalida la caché cuando cambia. |
+| Interpolación NEON | DSperate vectoriza atributos. En melonDS las rutas NEON existentes cubren borrado, etapas finales 3D y composición 2D. La interpolación de atributos sigue siendo escalar y conserva el redondeo entero, la división en perspectiva y los casos lineales de DS. |
+| Profundidad y transparencias | melonDS prueba profundidad antes de sombrear y mantiene una segunda capa para bordes y sombras. El descarte por franjas mantiene la secuencia de polígonos que consume este procesamiento. |
+| Motores 2D diferidos | DSperate acumula escrituras y dibuja en lote, con el motor B en otro hilo. melonDS dibuja ambos motores por línea en `GPU.cpp`, donde integra los efectos de cambios de registro, captura y FIFO. Diferir ese trabajo requiere reproducir las escrituras con su orden original. |
+| Sincronización CPU/GPU | melonDS prepara VRAM para 3D en la línea 215 y publica píxeles tras el paso final de cada línea. La nueva publicación usa un contador atómico y despierta al hilo de emulación cuando está esperando píxeles pendientes. La barrera de fin de cuadro sigue protegiendo la copia de VRAM. |
+| JIT ARM64 | melonDS ya tiene Fastmem, detección de bucles inactivos y especialización de cargas literales. DSperate documenta caché de saltos indirectos y un camino dedicado para GXFIFO. Los cambios en el JIT requieren trazas de instrucciones y mediciones en el dispositivo. |
+
+La carga de referencia es la parrilla de una carrera de Mario Kart DS con varios vehículos visibles. Para medirla en Cortex-A55, usa la misma secuencia de mandos y la misma configuración de JIT y SIMD en ambas compilaciones, con frameskip desactivado. Compara el tiempo de cuadro y el tiempo del rasterizador, y valida el resultado visual por separado. Identifica el tramo por número de cuadro para que la salida y el primer giro se puedan repetir.
+
+Un guardado rápido tomado en la parrilla expuso un fallo existente al restaurar DMA activo. El archivo guardaba el índice de la ráfaga y omitía el puntero a su tabla de tiempos. Al cargar se reinicia la selección de la tabla en la siguiente transferencia. Se conserva la disposición del archivo, incluidos los guardados existentes.
+
+En x86-64 se reprodujeron 300 cuadros desde el mismo guardado de la parrilla de 50 cc, con frameskip desactivado, JIT activo y renderizado 3D en un hilo. Las dos compilaciones incluían la corrección de restauración de DMA y produjeron la misma huella acumulada de vídeo en dos pasadas cada una (`5158e3ca47754cc6`). Las duraciones variaron entre pasadas y resultaron inconcluyentes como medida de velocidad. Queda pendiente medir el rasterizador en un Cortex-A55. También pasaron la prueba de equivalencia del rasterizador, la sonda Libretro con captura y guardado rápido, y `rebuild_check`.
+
 ## Frameskip 3D v2 (experimental)
 
 Base: test/simd-rasterizer (31a2830). No modifica RetroPie ni ES-X. Independent 3D Frameskip (Experimental) ofrece Disabled (predeterminado), Fixed y Adaptive; con Frameskip general Disabled, conserva el 2D actual y puede reutilizar la última imagen 3D completa. Independent 3D Frameskip Limit: 1–5 (predeterminado 1). Software únicamente. Una captura/FIFO, incluso tardía, obliga a resolver el rasterizado actual; una captura tardía puede provocar discontinuidades visuales. Adaptive acumula deuda acotada con todos los cuadros, incluidos los omitidos. El hilo 3D puede comenzar en VCount215 si la cadencia obliga a renderizar el cuadro siguiente. Diagnósticos: 3D_reused, 3D_early, 3D_wait_ms, adaptive_debt_ms. No se altera la geometría ni la temporización emulada.

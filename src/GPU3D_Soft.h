@@ -458,7 +458,24 @@ private:
 
     };
 
-    RendererPolygon PolygonList[2048];
+    static constexpr int MaxPolygons = 2048;
+    static constexpr int BandHeight = 8;
+    static constexpr int VisibleLines = 192;
+    using PolygonBand = u64[MaxPolygons / 64];
+
+    RendererPolygon PolygonList[MaxPolygons];
+    PolygonBand PolygonBands[VisibleLines / BandHeight];
+
+    // Compressed blocks with the same palette descriptor share four decoded colors.
+    struct CompressedPalette
+    {
+        u32 Key = ~0u;
+        u16 Colors[4];
+    };
+    static constexpr unsigned CompressedPaletteCount = 512;
+    CompressedPalette CompressedPalettes[CompressedPaletteCount];
+    void InvalidateCompressedPalettes();
+    void LookupCompressedTexel(u32 address, u32 palette, unsigned column, u16* color, u8* alpha);
     void TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha);
     u32 RenderPixel(Polygon* polygon, u8 vr, u8 vg, u8 vb, s16 s, s16 t);
     void PlotTranslucentPixel(u32 pixeladdr, u32 color, u32 z, u32 polyattr, u32 shadow);
@@ -467,12 +484,14 @@ private:
     void SetupPolygon(RendererPolygon* rp, Polygon* polygon);
     void RenderShadowMaskScanline(RendererPolygon* rp, s32 y);
     void RenderPolygonScanline(RendererPolygon* rp, s32 y);
-    void RenderScanline(s32 y, int npolys);
+    int PreparePolygons(Polygon** polygons, int npolys);
+    void RenderScanline(s32 y, int groups);
     u32 CalculateFogDensity(u32 pixeladdr);
     void ScanlineFinalPass(s32 y);
     void ClearBuffers();
     void RenderPolygons(bool threaded, Polygon** polygons, int npolys);
 
+    void PublishScanlines(int count);
     void RenderThreadFunc();
     void WaitForRender();
     void StartRasterization();
@@ -522,7 +541,10 @@ private:
     std::atomic_bool RenderThreadRunning;
     // Owned by the emulation thread. Each queued job posts one completion.
     bool RenderPending = false;
-    int ReadyLines = 0;
+    // Ready-line count and consumer wait flag share one atomic so a publish
+    // cannot race past the consumer's decision to sleep.
+    static constexpr int WaitingForScanline = 256;
+    std::atomic<int> PublishedLines{0};
     Platform::Semaphore* Sema_RenderStart;
     Platform::Semaphore* Sema_RenderDone;
     Platform::Semaphore* Sema_ScanlineCount;

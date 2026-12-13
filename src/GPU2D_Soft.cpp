@@ -32,6 +32,8 @@ bool UseExperimentalNEON = false;
 
 static void FinishScanlineNEON(u32* pixels, u32 brightnessMode, u32 factor)
 {
+    if (factor == 0) brightnessMode = 0;
+
     const uint32x4_t rgb = vdupq_n_u32(0x003F3F3F);
     const uint32x4_t rb = vdupq_n_u32(0x003F003F);
     const uint32x4_t g = vdupq_n_u32(0x00003F00);
@@ -59,6 +61,40 @@ static void FinishScanlineNEON(u32* pixels, u32 brightnessMode, u32 factor)
         color = vorrq_u32(color, vshrq_n_u32(vandq_u32(color, vdupq_n_u32(0x00C0C0C0)), 6));
         vst1q_u32(pixels + i, vorrq_u32(color, vdupq_n_u32(0xFF000000)));
     }
+}
+
+// Two channels fit in independent 16-bit lanes even at maximum EVA and EVB.
+static uint32x4_t BlendChannelPairNEON(uint32x4_t top, uint32x4_t bottom,
+                                      u32 mask, u32 eva, u32 evb)
+{
+    const auto channels = vdupq_n_u32(mask);
+    const auto a = vreinterpretq_u16_u32(vandq_u32(top, channels));
+    const auto b = vreinterpretq_u16_u32(vandq_u32(bottom, channels));
+    const auto sum = vmlaq_n_u16(vmulq_n_u16(a, eva), b, evb);
+    return vreinterpretq_u32_u16(vminq_u16(vshrq_n_u16(sum, 4), vdupq_n_u16(63)));
+}
+
+static bool CompositeAlphaNEON(u32* top, const u32* bottom, const u8* window,
+                               u32 blendCnt, u32 eva, u32 evb)
+{
+    const auto a = vld1q_u32(top);
+    const auto b = vld1q_u32(bottom);
+    const auto special = vandq_u32(vorrq_u32(a, b), vdupq_n_u32(0xC0000000));
+    // Sprite and 3D pixels have their own target and weight rules.
+    if (vmaxvq_u32(special)) return false;
+
+    const auto target1 = vdupq_n_u32((blendCnt & 0x3F) << 24);
+    const auto target2 = vdupq_n_u32(((blendCnt >> 8) & 0x3F) << 24);
+    const uint32x4_t windowFlags = {window[0], window[1], window[2], window[3]};
+    const auto active = vandq_u32(vandq_u32(vtstq_u32(a, target1), vtstq_u32(b, target2)),
+                                 vtstq_u32(windowFlags, vdupq_n_u32(0x20)));
+    if (!vmaxvq_u32(active)) return true;
+
+    const auto rb = BlendChannelPairNEON(a, b, 0x003F003F, eva, evb);
+    const auto g = BlendChannelPairNEON(vshrq_n_u32(a, 8), vshrq_n_u32(b, 8), 0x3F, eva, evb);
+    const auto blended = vorrq_u32(vorrq_u32(rb, vshlq_n_u32(g, 8)), vdupq_n_u32(0xFF000000));
+    vst1q_u32(top, vbslq_u32(active, blended, a));
+    return true;
 }
 #endif
 
@@ -884,12 +920,25 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
 
     if (!GPU3D::CurrentRenderer->Accelerated)
     {
-        for (int i = 0; i < 256; i++)
+        const u32 blendCnt = CurUnit->BlendCnt;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        if (UseExperimentalNEON && ((blendCnt >> 6) & 3) == 1)
         {
-            u32 val1 = BGOBJLine[i];
-            u32 val2 = BGOBJLine[256+i];
-
-            BGOBJLine[i] = ColorComposite(i, val1, val2);
+            for (int i = 0; i < 256; i += 4)
+            {
+                if (CompositeAlphaNEON(BGOBJLine + i, BGOBJLine + 256 + i,
+                                       WindowMask + i, blendCnt, CurUnit->EVA, CurUnit->EVB))
+                    continue;
+                for (int x = i; x < i + 4; ++x)
+                    BGOBJLine[x] = ColorComposite(x, BGOBJLine[x], BGOBJLine[256+x]);
+            }
+        }
+        else
+#endif
+        if (blendCnt & 0x3FFF)
+        {
+            for (int i = 0; i < 256; ++i)
+                BGOBJLine[i] = ColorComposite(i, BGOBJLine[i], BGOBJLine[256+i]);
         }
     }
     else

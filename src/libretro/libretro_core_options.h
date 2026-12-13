@@ -221,7 +221,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
    {
       "melonds_rearmed_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
-      "Log frameskip counts and emulation and rendering times to the terminal once per second.",
+      "Log frameskip counts and separate ARM9, ARM7, 2D and 3D rendering times to the terminal once per second. CPU times cover interpreted execution.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
@@ -229,7 +229,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(__aarch64__) && defined(__ARM_NEON)
    {
       "melonds_rearmed_experimental_neon", "Experimental ARM64 NEON", NULL,
-      "Vectorize software framebuffer conversion and master brightness on AArch64.",
+      "Vectorize software framebuffer conversion, master brightness and standard alpha blending on AArch64.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
