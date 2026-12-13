@@ -25,3 +25,8 @@ Prueba aislada del código de entrada real (callbacks simulados, no sustituye un
 c++ -std=c++17 -Isrc -Isrc/libretro -Isrc/libretro/libretro-common/include tools/input-test/touch.cpp src/libretro/input.cpp -o /tmp/melonds-touch-test
 /tmp/melonds-touch-test
 ```
+
+## Fast Memory en ARM64: resultado de prueba física (12/12/2026)
+En Orange Pi 4A, RetroArch 1.19.1, Asphalt Urban GT arrancó desde TTY nativa al desactivar únicamente JIT Fast Memory en la configuración de diagnóstico (vídeo multihilo y shaders personalizados ya desactivados). Con Fast Memory activa, el mismo núcleo se bloqueaba en KMS aunque funcionaba en X11. El usuario no percibió pérdida de rendimiento. No es una medición de FPS ni una confirmación de la causa interna exacta.
+
+Fast Memory queda desactivada por defecto en ARM64 Libretro; JIT sigue habilitado por defecto. En x86_64 se mantiene el valor anterior. La opción sigue disponible para pruebas y se aplica al cargar contenido, no en caliente. Las opciones existentes guardadas explícitamente por RetroArch prevalecen; si conservan enabled, seleccionar disabled y reiniciar el contenido. El módulo no sobrescribe preferencias. Falta validar desde ES-X/Runcommand con las decoraciones y ajustes habituales; el fallo interno de Fast Memory queda pendiente de auditoría.

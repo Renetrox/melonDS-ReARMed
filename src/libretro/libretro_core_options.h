@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <libretro.h>
+#include "jit_defaults.h"
 #include <retro_inline.h>
 
 #ifndef HAVE_NO_LANGEXTRA
@@ -699,9 +700,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
    {
       "melonds_rearmed_jit_fast_memory",
-      "JIT Fast Memory",
+      "JIT Fast Memory (Experimental)",
       NULL,
-      NULL,
+      "Direct memory mapping for the JIT. Disabled by default on ARM64 due to a confirmed native KMS/TTY startup problem on Orange Pi 4A. JIT remains enabled without it. Enable only for testing; restart content after changing this option.",
       NULL,
       "cpu",
       {
@@ -709,7 +710,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "enabled",  NULL },
          { NULL, NULL },
       },
-      "enabled"
+      MELONDS_REARMED_FAST_MEMORY_DEFAULT_STRING
    },
 #endif
    { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },

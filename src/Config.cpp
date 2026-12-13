@@ -21,6 +21,9 @@
 #include <stdlib.h>
 #include "Config.h"
 #include "Platform.h"
+#ifdef __LIBRETRO__
+#include "libretro/jit_defaults.h"
+#endif
 
 
 namespace Config
@@ -57,7 +60,11 @@ int JIT_Enable = false;
 int JIT_MaxBlockSize = 32;
 int JIT_BranchOptimisations = true;
 int JIT_LiteralOptimisations = true;
+#ifdef __LIBRETRO__
+int JIT_FastMemory = MELONDS_REARMED_FAST_MEMORY_DEFAULT;
+#else
 int JIT_FastMemory = true;
+#endif
 #endif
 
 ConfigEntry ConfigFile[] =
@@ -91,7 +98,9 @@ ConfigEntry ConfigFile[] =
     {"JIT_MaxBlockSize", 0, &JIT_MaxBlockSize, 32, NULL, 0},
     {"JIT_BranchOptimisations", 0, &JIT_BranchOptimisations, 1, NULL, 0},
     {"JIT_LiteralOptimisations", 0, &JIT_LiteralOptimisations, 1, NULL, 0},
-    #ifdef __APPLE__
+    #ifdef __LIBRETRO__
+        {"JIT_FastMemory", 0, &JIT_FastMemory, MELONDS_REARMED_FAST_MEMORY_DEFAULT, NULL, 0},
+    #elif defined(__APPLE__)
         {"JIT_FastMemory", 0, &JIT_FastMemory, 0, NULL, 0},
     #else
         {"JIT_FastMemory", 0, &JIT_FastMemory, 1, NULL, 0},

@@ -753,13 +753,15 @@ static void check_variables(bool init)
          Config::JIT_LiteralOptimisations = false;
    }
 
-   var.key = "melonds_rearmed_jit_fast_memory";
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   // Fast Memory changes how JIT blocks access guest memory. Apply only
+   // when loading content so existing compiled blocks keep a consistent mode.
+   if (init)
    {
-      if (!strcmp(var.value, "enabled"))
-         Config::JIT_FastMemory = true;
-      else
-         Config::JIT_FastMemory = false;
+      Config::JIT_FastMemory = MELONDS_REARMED_FAST_MEMORY_DEFAULT;
+      var.key = "melonds_rearmed_jit_fast_memory";
+      var.value = nullptr;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         Config::JIT_FastMemory = !strcmp(var.value, "enabled");
    }
 #endif
 
