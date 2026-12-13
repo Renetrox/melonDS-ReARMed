@@ -540,6 +540,8 @@ all: $(TARGET)
 src/GPU.o src/GPU3D_Soft.o: src/GPU3D_Soft.h
 src/GPU.o src/GPU2D_Soft.o src/GPU3D_Soft.o: src/NonStupidBitfield.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
+src/libretro/libretro.o: src/libretro/libretro_core_options.h
+src/GPU2D_Soft.o src/GPU3D_Soft.o src/GPU3D_OpenGL.o src/NDS.o src/libretro/libretro.o: src/FrameskipDiagnostics.h
 
 ifeq ($(RASTERIZER_PROFILE),1)
 src/GPU3D_Soft.o: CXXFLAGS += -g -fno-omit-frame-pointer -DRASTERIZER_PROFILE

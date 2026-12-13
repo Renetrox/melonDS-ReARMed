@@ -4,6 +4,7 @@
 #include <memory>
 #include <random>
 
+#include "GPU.h"
 #include "GPU3D_Soft.h"
 #include "GPU3D_RasterSIMD.h"
 
@@ -18,10 +19,73 @@ struct RasterizerEquivalenceTest
         assert(std::memcmp(scalar.AttrBuffer, simd.AttrBuffer, sizeof(scalar.AttrBuffer)) == 0);
     }
 
+    static void CheckPolygonBands(SoftRenderer& renderer)
+    {
+        Vertex vertices[2] {};
+        vertices[1].FinalPosition[0] = 12;
+        Polygon polygons[70] {};
+        Polygon* submitted[70];
+        for (int i = 0; i < 70; ++i)
+        {
+            auto& polygon = polygons[i];
+            submitted[i] = &polygon;
+            polygon.NumVertices = 2;
+            polygon.Vertices[0] = &vertices[0];
+            polygon.Vertices[1] = &vertices[1];
+            polygon.YTop = i < 64 ? 7 : 8;
+            polygon.YBottom = polygon.YTop;
+        }
+        polygons[68].Degenerate = true;
+        polygons[69].YTop = polygons[69].YBottom = 192;
+        assert(renderer.PreparePolygons(submitted, 70) == 2);
+        assert(renderer.PolygonBands[0][0] == ~u64{0});
+        assert(renderer.PolygonBands[0][1] == 0);
+        assert(renderer.PolygonBands[1][0] == 0);
+        assert(renderer.PolygonBands[1][1] == 15);
+        assert(renderer.PolygonList[64].PolyData == submitted[64]);
+        assert(renderer.PreparePolygons(submitted, 0) == 0);
+        assert(renderer.PolygonBands[1][1] == 0);
+    }
+
+    static void CheckCompressedPalettes(SoftRenderer& renderer)
+    {
+        // One byte with a different selector for each column.
+        GPU::VRAMFlat_Texture[0] = 0xE4;
+        const u16 palette[] = {0x001F, 0x7C00, 0x03E0, 0x7FFF};
+        std::memcpy(GPU::VRAMFlat_TexPal, palette, sizeof(palette));
+        const u16 expected[4][4] = {
+            {0x001F, 0x7C00, 0x03E0, 0},
+            {0x001F, 0x7C00, 0x3C0F, 0},
+            {0x001F, 0x7C00, 0x03E0, 0x7FFF},
+            {0x001F, 0x7C00, 0x2C13, 0x4C0B},
+        };
+        for (unsigned mode = 0; mode < 4; ++mode)
+        {
+            GPU::VRAMFlat_Texture[0x20001] = mode << 6;
+            for (unsigned column = 0; column < 4; ++column)
+            {
+                u16 color;
+                u8 alpha;
+                renderer.LookupCompressedTexel(0, 0, column, &color, &alpha);
+                assert(color == expected[mode][column]);
+                assert(alpha == ((column == 3 && mode < 2) ? 0 : 31));
+            }
+        }
+
+        GPU::VRAMFlat_TexPal[0] = 0;
+        renderer.InvalidateCompressedPalettes();
+        u16 color;
+        u8 alpha;
+        renderer.LookupCompressedTexel(0, 0, 0, &color, &alpha);
+        assert(color == 0 && alpha == 31);
+    }
+
     static void Run()
     {
         auto scalar = std::make_unique<SoftRenderer>();
         auto simd = std::make_unique<SoftRenderer>();
+        CheckPolygonBands(*scalar);
+        CheckCompressedPalettes(*scalar);
         std::mt19937 random(0x52415354);
 
         for (std::size_t i = 0; i < sizeof(scalar->ColorBuffer) / sizeof(u32); ++i)
@@ -75,8 +139,11 @@ struct RasterizerEquivalenceTest
                     const u32 alpha = (y + x/32) & 31;
                     scalar->ColorBuffer[lower] = simd->ColorBuffer[lower] =
                         (scalar->ColorBuffer[lower] & 0x00FFFFFF) | (alpha << 24);
-                    scalar->AttrBuffer[row+x] = simd->AttrBuffer[row+x] =
-                        (scalar->AttrBuffer[row+x] & ~0x1F00u) | ((x & 31) << 8);
+                    u32 attr = (scalar->AttrBuffer[row+x] & ~0x1F00u) | ((x & 31) << 8);
+                    // Alternate groups with no edges and groups with mixed candidates.
+                    if ((x & 7) < 4)
+                        attr &= ~0xFu;
+                    scalar->AttrBuffer[row+x] = simd->AttrBuffer[row+x] = attr;
                 }
                 scalar->ScanlineFinalPass(y);
                 simd->ScanlineFinalPass(y);

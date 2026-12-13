@@ -108,6 +108,8 @@ static void reset_frameskip_diagnostics()
    FrameskipDiagnostics::Avoided2DLines = 0;
    FrameskipDiagnostics::Skipped3DFrames = 0;
    FrameskipDiagnostics::Blocked3DFrames = 0;
+   FrameskipDiagnostics::ARM9InterpreterNs.exchange(0, std::memory_order_relaxed);
+   FrameskipDiagnostics::ARM7InterpreterNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Render2DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Render3DNs.exchange(0, std::memory_order_relaxed);
 }
@@ -118,19 +120,23 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
    if (now - diagnostics.start < std::chrono::seconds(1))
       return;
 
+   const auto arm9 = ARM9InterpreterNs.exchange(0, std::memory_order_relaxed);
+   const auto arm7 = ARM7InterpreterNs.exchange(0, std::memory_order_relaxed);
    const auto render2D = Render2DNs.exchange(0, std::memory_order_relaxed);
    const auto render3D = Render3DNs.exchange(0, std::memory_order_relaxed);
    using Milliseconds = std::chrono::duration<double, std::milli>;
    fallback_log(RETRO_LOG_INFO,
       "[melonDS] Frameskip: emulated=%u rendered=%u skipped=%u safe_blocked=%u "
       "2D_lines_avoided=%u 3D_skipped=%u 3D_safe_blocked=%u "
-      "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f\n",
+      "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f arm9_interpreter_ms=%.3f arm7_interpreter_ms=%.3f\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
       Skipped3DFrames, Blocked3DFrames,
       Milliseconds(diagnostics.emulation).count() / diagnostics.frames,
       Milliseconds(std::chrono::nanoseconds(render2D)).count(),
-      Milliseconds(std::chrono::nanoseconds(render3D)).count());
+      Milliseconds(std::chrono::nanoseconds(render3D)).count(),
+      Milliseconds(std::chrono::nanoseconds(arm9)).count(),
+      Milliseconds(std::chrono::nanoseconds(arm7)).count());
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;

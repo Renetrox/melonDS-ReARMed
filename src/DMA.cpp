@@ -78,6 +78,7 @@ void DMA::Reset()
 
     Running = false;
     InProgress = false;
+    MRAMBurstTable = DMATiming::MRAMDummy;
     MRAMBurstCount = 0;
 }
 
@@ -103,6 +104,13 @@ void DMA::DoSavestate(Savestate* file)
     file->Bool32(&InProgress);
     file->Bool32(&IsGXFIFODMA);
     file->Var32(&MRAMBurstCount);
+    if (!file->Saving)
+    {
+        // The state format stores the offset but omits the host table pointer.
+        // The dummy terminator makes the first resumed unit select a new table.
+        MRAMBurstTable = DMATiming::MRAMDummy;
+        MRAMBurstCount = 0;
+    }
 }
 
 void DMA::WriteCnt(u32 val)
@@ -182,8 +190,8 @@ void DMA::Start()
 
     Running = 2;
 
-    // safety measure
     MRAMBurstTable = DMATiming::MRAMDummy;
+    MRAMBurstCount = 0;
 
     InProgress = true;
     NDS::StopCPU(CPU, 1<<Num);

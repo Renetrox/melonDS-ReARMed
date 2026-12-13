@@ -112,6 +112,7 @@ void SoftRenderer::Reset()
     WaitForRender();
     FrameDeferred = false;
     RasterValid = false;
+    InvalidateCompressedPalettes();
     memset(ColorBuffer, 0, BufferSize * 2 * 4);
     memset(DepthBuffer, 0, BufferSize * 2 * 4);
     memset(AttrBuffer, 0, BufferSize * 2 * 4);
@@ -235,108 +236,8 @@ RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 
         break;
 
     case 5: // compressed
-        {
-            vramaddr += ((t & 0x3FC) * (width>>2)) + (s & 0x3FC);
-            vramaddr += (t & 0x3);
-
-            u32 slot1addr = 0x20000 + ((vramaddr & 0x1FFFC) >> 1);
-            if (vramaddr >= 0x40000)
-                slot1addr += 0x10000;
-
-            u8 val = ReadVRAM_Texture<u8>(vramaddr);
-            val >>= (2 * (s & 0x3));
-
-            u16 palinfo = ReadVRAM_Texture<u16>(slot1addr);
-            u32 paloffset = (palinfo & 0x3FFF) << 2;
-            texpal <<= 4;
-
-            switch (val & 0x3)
-            {
-            case 0:
-                *color = ReadVRAM_TexPal<u16>(texpal + paloffset);
-                *alpha = 31;
-                break;
-
-            case 1:
-                *color = ReadVRAM_TexPal<u16>(texpal + paloffset + 2);
-                *alpha = 31;
-                break;
-
-            case 2:
-                if ((palinfo >> 14) == 1)
-                {
-                    u16 color0 = ReadVRAM_TexPal<u16>(texpal + paloffset);
-                    u16 color1 = ReadVRAM_TexPal<u16>(texpal + paloffset + 2);
-
-                    u32 r0 = color0 & 0x001F;
-                    u32 g0 = color0 & 0x03E0;
-                    u32 b0 = color0 & 0x7C00;
-                    u32 r1 = color1 & 0x001F;
-                    u32 g1 = color1 & 0x03E0;
-                    u32 b1 = color1 & 0x7C00;
-
-                    u32 r = (r0 + r1) >> 1;
-                    u32 g = ((g0 + g1) >> 1) & 0x03E0;
-                    u32 b = ((b0 + b1) >> 1) & 0x7C00;
-
-                    *color = r | g | b;
-                }
-                else if ((palinfo >> 14) == 3)
-                {
-                    u16 color0 = ReadVRAM_TexPal<u16>(texpal + paloffset);
-                    u16 color1 = ReadVRAM_TexPal<u16>(texpal + paloffset + 2);
-
-                    u32 r0 = color0 & 0x001F;
-                    u32 g0 = color0 & 0x03E0;
-                    u32 b0 = color0 & 0x7C00;
-                    u32 r1 = color1 & 0x001F;
-                    u32 g1 = color1 & 0x03E0;
-                    u32 b1 = color1 & 0x7C00;
-
-                    u32 r = (r0*5 + r1*3) >> 3;
-                    u32 g = ((g0*5 + g1*3) >> 3) & 0x03E0;
-                    u32 b = ((b0*5 + b1*3) >> 3) & 0x7C00;
-
-                    *color = r | g | b;
-                }
-                else
-                    *color = ReadVRAM_TexPal<u16>(texpal + paloffset + 4);
-                *alpha = 31;
-                break;
-
-            case 3:
-                if ((palinfo >> 14) == 2)
-                {
-                    *color = ReadVRAM_TexPal<u16>(texpal + paloffset + 6);
-                    *alpha = 31;
-                }
-                else if ((palinfo >> 14) == 3)
-                {
-                    u16 color0 = ReadVRAM_TexPal<u16>(texpal + paloffset);
-                    u16 color1 = ReadVRAM_TexPal<u16>(texpal + paloffset + 2);
-
-                    u32 r0 = color0 & 0x001F;
-                    u32 g0 = color0 & 0x03E0;
-                    u32 b0 = color0 & 0x7C00;
-                    u32 r1 = color1 & 0x001F;
-                    u32 g1 = color1 & 0x03E0;
-                    u32 b1 = color1 & 0x7C00;
-
-                    u32 r = (r0*3 + r1*5) >> 3;
-                    u32 g = ((g0*3 + g1*5) >> 3) & 0x03E0;
-                    u32 b = ((b0*3 + b1*5) >> 3) & 0x7C00;
-
-                    *color = r | g | b;
-                    *alpha = 31;
-                }
-                else
-                {
-                    *color = 0;
-                    *alpha = 0;
-                }
-                break;
-            }
-        }
+        vramaddr += ((t & 0x3FC) * (width >> 2)) + (s & 0x3FC) + (t & 3);
+        LookupCompressedTexel(vramaddr, texpal, s & 3, color, alpha);
         break;
 
     case 6: // A5I3
@@ -358,6 +259,57 @@ RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 
         }
         break;
     }
+}
+
+void SoftRenderer::InvalidateCompressedPalettes()
+{
+    for (auto& palette : CompressedPalettes)
+        palette.Key = ~0u;
+}
+
+static u16 MixCompressedColors(u16 a, u16 b, unsigned weightA, unsigned weightB, unsigned shift)
+{
+    const u32 r = ((a & 0x001F) * weightA + (b & 0x001F) * weightB) >> shift;
+    const u32 g = ((a & 0x03E0) * weightA + (b & 0x03E0) * weightB) >> shift;
+    const u32 blue = ((a & 0x7C00) * weightA + (b & 0x7C00) * weightB) >> shift;
+    return r | (g & 0x03E0) | (blue & 0x7C00);
+}
+
+void SoftRenderer::LookupCompressedTexel(u32 address, u32 palette, unsigned column, u16* color, u8* alpha)
+{
+    u32 slot1addr = 0x20000 + ((address & 0x1FFFC) >> 1);
+    if (address >= 0x40000)
+        slot1addr += 0x10000;
+
+    const unsigned index = (ReadVRAM_Texture<u8>(address) >> (2 * column)) & 3;
+    const u16 info = ReadVRAM_Texture<u16>(slot1addr);
+    const unsigned mode = info >> 14;
+    const u32 base = ((palette << 4) + ((info & 0x3FFF) << 2)) & 0x1FFFF;
+    const u32 key = base | (mode << 17);
+    auto& decoded = CompressedPalettes[((key * 0x9E3779B1u) >> 23)];
+
+    if (decoded.Key != key)
+    {
+        const u16 a = ReadVRAM_TexPal<u16>(base);
+        const u16 b = ReadVRAM_TexPal<u16>(base + 2);
+        decoded.Colors[0] = a;
+        decoded.Colors[1] = b;
+        if (mode == 3)
+        {
+            decoded.Colors[2] = MixCompressedColors(a, b, 5, 3, 3);
+            decoded.Colors[3] = MixCompressedColors(a, b, 3, 5, 3);
+        }
+        else
+        {
+            decoded.Colors[2] = mode == 1 ? MixCompressedColors(a, b, 1, 1, 1)
+                                          : ReadVRAM_TexPal<u16>(base + 4);
+            decoded.Colors[3] = mode == 2 ? ReadVRAM_TexPal<u16>(base + 6) : 0;
+        }
+        decoded.Key = key;
+    }
+
+    *color = decoded.Colors[index];
+    *alpha = (index == 3 && mode < 2) ? 0 : 31;
 }
 
 // depth test is 'less or equal' instead of 'less than' under the following conditions:
@@ -1320,19 +1272,47 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
     rp->XR = rp->SlopeR.Step();
 }
 
-void SoftRenderer::RenderScanline(s32 y, int npolys)
+int SoftRenderer::PreparePolygons(Polygon** polygons, int npolys)
 {
-    for (int i = 0; i < npolys; i++)
+    memset(PolygonBands, 0, sizeof(PolygonBands));
+    int count = 0;
+    for (int i = 0; i < npolys; ++i)
     {
-        RendererPolygon* rp = &PolygonList[i];
-        Polygon* polygon = rp->PolyData;
+        Polygon* polygon = polygons[i];
+        if (polygon->Degenerate || polygon->YTop >= VisibleLines)
+            continue;
 
-        if (y >= polygon->YTop && (y < polygon->YBottom || (y == polygon->YTop && polygon->YBottom == polygon->YTop)))
+        // A horizontal polygon still covers its top line.
+        const int last = std::min(VisibleLines - 1,
+                                  std::max<int>(polygon->YTop, polygon->YBottom - 1));
+        SetupPolygon(&PolygonList[count], polygon);
+        for (int band = std::max<int>(0, polygon->YTop) / BandHeight;
+             band <= last / BandHeight; ++band)
+            PolygonBands[band][count / 64] |= u64{1} << (count % 64);
+
+        ++count;
+    }
+    return (count + 63) / 64;
+}
+
+void SoftRenderer::RenderScanline(s32 y, int groups)
+{
+    const auto& band = PolygonBands[y / BandHeight];
+    for (int group = 0; group < groups; ++group)
+    {
+        // Visit set bits in submission order to preserve shadows and transparency.
+        for (u64 candidates = band[group]; candidates; candidates &= candidates - 1)
         {
-            if (polygon->IsShadowMask)
-                RenderShadowMaskScanline(rp, y);
-            else
-                RenderPolygonScanline(rp, y);
+            RendererPolygon* rp = &PolygonList[group * 64 + __builtin_ctzll(candidates)];
+            Polygon* polygon = rp->PolyData;
+            if (y >= polygon->YTop && (y < polygon->YBottom ||
+                (y == polygon->YTop && polygon->YBottom == polygon->YTop)))
+            {
+                if (polygon->IsShadowMask)
+                    RenderShadowMaskScanline(rp, y);
+                else
+                    RenderPolygonScanline(rp, y);
+            }
         }
     }
 }
@@ -1391,6 +1371,17 @@ RASTERIZER_STAGE void SoftRenderer::ScanlineFinalPass(s32 y)
         {
             u32 pixeladdr = FirstPixelOffset + (y*ScanlineWidth) + x;
 
+#ifdef MELONDS_RASTER_NEON
+            if (UseRasterSIMD && (x & 3) == 0)
+            {
+                const auto attrs = vld1q_u32(AttrBuffer + pixeladdr);
+                if (!vmaxvq_u32(vandq_u32(attrs, vdupq_n_u32(0xF))))
+                {
+                    x += 3;
+                    continue;
+                }
+            }
+#endif
             u32 attr = AttrBuffer[pixeladdr];
             if (!(attr & 0xF)) continue;
 
@@ -1638,27 +1629,28 @@ RASTERIZER_STAGE void SoftRenderer::ClearBuffers()
 
 void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
 {
-    int j = 0;
-    for (int i = 0; i < npolys; i++)
-    {
-        if (polygons[i]->Degenerate) continue;
-        SetupPolygon(&PolygonList[j++], polygons[i]);
-    }
+    const int groups = PreparePolygons(polygons, npolys);
+    RenderScanline(0, groups);
 
-    RenderScanline(0, j);
-
-    for (s32 y = 1; y < 192; y++)
+    for (s32 y = 1; y < VisibleLines; ++y)
     {
-        RenderScanline(y, j);
+        RenderScanline(y, groups);
         ScanlineFinalPass(y-1);
 
         if (threaded)
-            Platform::Semaphore_Post(Sema_ScanlineCount);
+            PublishScanlines(y);
     }
 
-    ScanlineFinalPass(191);
+    ScanlineFinalPass(VisibleLines - 1);
 
     if (threaded)
+        PublishScanlines(VisibleLines);
+}
+
+void SoftRenderer::PublishScanlines(int count)
+{
+    const int previous = PublishedLines.exchange(count, std::memory_order_release);
+    if (previous & WaitingForScanline)
         Platform::Semaphore_Post(Sema_ScanlineCount);
 }
 
@@ -1697,6 +1689,7 @@ void SoftRenderer::SyncRenderState()
     ResolveDeferredFrame();
     WaitForRender();
     RasterValid = false;
+    InvalidateCompressedPalettes();
 }
 
 void SoftRenderer::RenderFrame()
@@ -1712,6 +1705,8 @@ void SoftRenderer::RenderFrame()
 
     bool textureChanged = GPU::MakeVRAMFlat_TextureCoherent(textureDirty);
     bool texPalChanged = GPU::MakeVRAMFlat_TexPalCoherent(texPalDirty);
+    if (texPalChanged)
+        InvalidateCompressedPalettes();
 
     FrameIdentical = RasterValid && !(textureChanged || texPalChanged) && RenderFrameIdentical;
     FrameDeferred = GPU::Experimental3DFrameskip;
@@ -1726,15 +1721,22 @@ void SoftRenderer::RenderFrame()
 
 void SoftRenderer::StartRasterization()
 {
+    // Callers already waited for the previous worker. Reused pixels are
+    // immediately readable, so there is no scanline or completion to signal.
+    if (FrameIdentical)
+    {
+        RasterValid = true;
+        return;
+    }
+
     FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
-        Platform::Semaphore_Reset(Sema_ScanlineCount);
-        ReadyLines = 0;
+        PublishedLines.store(0, std::memory_order_relaxed);
         RenderPending = true;
         Platform::Semaphore_Post(Sema_RenderStart);
     }
-    else if (!FrameIdentical)
+    else
     {
         ClearBuffers();
         RenderPolygons(false, &RenderPolygonRAM[0], RenderNumPolygons);
@@ -1744,8 +1746,8 @@ void SoftRenderer::StartRasterization()
 
 void SoftRenderer::RestartFrame()
 {
-    // A VCount write may leave unread scanline tokens. Keep any prepared
-    // frame for the next screen, or restart the regular threaded renderer.
+    // Keep any prepared frame for the next screen, or restart the
+    // regular threaded renderer after a VCount write.
     WaitForRender();
     if (Threaded && !FrameDeferred)
         StartRasterization();
@@ -1758,11 +1760,6 @@ void SoftRenderer::RenderThreadFunc()
         Platform::Semaphore_Wait(Sema_RenderStart);
         if (!RenderThreadRunning) return;
 
-        if (FrameIdentical)
-        {
-            Platform::Semaphore_Post(Sema_ScanlineCount, 192);
-        }
-        else
         {
             FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
             ClearBuffers();
@@ -1788,10 +1785,18 @@ u32* SoftRenderer::GetLine(int line)
     ResolveDeferredFrame();
     // If capture or FIFO use appears after earlier discarded lines, catch up
     // to the requested line before exposing the pixels to the 2D renderer.
-    while (RenderPending && line < 192 && ReadyLines <= line)
+    if (RenderPending && line < VisibleLines)
     {
-        Platform::Semaphore_Wait(Sema_ScanlineCount);
-        ++ReadyLines;
+        for (;;)
+        {
+            int ready = PublishedLines.load(std::memory_order_acquire);
+            if (ready > line)
+                break;
+
+            if (PublishedLines.compare_exchange_weak(ready, ready | WaitingForScanline,
+                                                     std::memory_order_relaxed))
+                Platform::Semaphore_Wait(Sema_ScanlineCount);
+        }
     }
 
     return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
