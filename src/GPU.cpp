@@ -1012,10 +1012,13 @@ bool Experimental3DFrameskip = false;
 bool Skip3DFrame = false;
 bool PreferEarly3D = false;
 
-bool CanSkipFrameSafely()
+SkipBlock FrameSkipBlock()
 {
-    return !(GPU2D_A.CaptureCnt & (1u << 31)) && !GPU2D_A.CaptureLatch
-        && !GPU2D_A.UsesFIFO() && !NDS::DMAsInMode(0, 0x04);
+    if (GPU2D_A.CaptureCnt & (1u << 31)) return SkipBlock::Capture;
+    if (GPU2D_A.CaptureLatch) return SkipBlock::Latch;
+    if (GPU2D_A.UsesFIFO()) return SkipBlock::FIFO;
+    if (NDS::DMAsInMode(0, 0x04)) return SkipBlock::DMA;
+    return SkipBlock::None;
 }
 
 void StartFrame()
@@ -1024,6 +1027,12 @@ void StartFrame()
     // * if it is used for display or capture
     // * if we have display FIFO DMA
     RunFIFO = GPU2D_A.UsesFIFO() || NDS::DMAsInMode(0, 0x04);
+
+    // The frontend has now decided both skips. Give the worker the
+    // first scanline's CPU time when this frame must be displayed.
+    if (Experimental3DFrameskip && !SkipFrameDrawing && !Skip3DFrame &&
+        !GPU3D::CurrentRenderer->Accelerated)
+        static_cast<GPU3D::SoftRenderer*>(GPU3D::CurrentRenderer.get())->BeginVisibleFrame();
 
     TotalScanlines = 0;
     StartScanline(0);

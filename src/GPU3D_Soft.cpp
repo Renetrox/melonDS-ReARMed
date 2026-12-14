@@ -826,7 +826,7 @@ void SoftRenderer::RenderShadowMaskScanline(RendererPolygon* rp, s32 y)
     {
         u32 pixeladdr = FirstPixelOffset + (y*ScanlineWidth) + x;
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
         u32 dstattr = AttrBuffer[pixeladdr];
@@ -856,7 +856,7 @@ void SoftRenderer::RenderShadowMaskScanline(RendererPolygon* rp, s32 y)
     {
         u32 pixeladdr = FirstPixelOffset + (y*ScanlineWidth) + x;
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
         u32 dstattr = AttrBuffer[pixeladdr];
@@ -881,7 +881,7 @@ void SoftRenderer::RenderShadowMaskScanline(RendererPolygon* rp, s32 y)
     {
         u32 pixeladdr = FirstPixelOffset + (y*ScanlineWidth) + x;
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
         u32 dstattr = AttrBuffer[pixeladdr];
@@ -1073,7 +1073,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 dstattr &= ~0x3; // quick way to prevent drawing the shadow under antialiased edges
         }
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
 
@@ -1089,6 +1089,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 continue;
         }
 
+        if (!polygon->WBuffer) interpX.SetX(x);
         u32 vr = interpX.Interpolate(rl, rr);
         u32 vg = interpX.Interpolate(gl, gr);
         u32 vb = interpX.Interpolate(bl, br);
@@ -1169,7 +1170,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 dstattr &= ~0x3; // quick way to prevent drawing the shadow under antialiased edges
         }
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
 
@@ -1185,6 +1186,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 continue;
         }
 
+        if (!polygon->WBuffer) interpX.SetX(x);
         u32 vr = interpX.Interpolate(rl, rr);
         u32 vg = interpX.Interpolate(gl, gr);
         u32 vb = interpX.Interpolate(bl, br);
@@ -1244,7 +1246,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 dstattr &= ~0x3; // quick way to prevent drawing the shadow under antialiased edges
         }
 
-        interpX.SetX(x);
+        interpX.SetDepthX(x, polygon->WBuffer);
 
         s32 z = interpX.InterpolateZ(zl, zr, polygon->WBuffer);
 
@@ -1260,6 +1262,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
                 continue;
         }
 
+        if (!polygon->WBuffer) interpX.SetX(x);
         u32 vr = interpX.Interpolate(rl, rr);
         u32 vg = interpX.Interpolate(gl, gr);
         u32 vb = interpX.Interpolate(bl, br);
@@ -1709,6 +1712,8 @@ void SoftRenderer::WaitForRender()
     if (!RenderPending) return;
 
     FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+    if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Stats.joins;
     Platform::Semaphore_Wait(Sema_RenderDone);
     RenderPending = false;
 }
@@ -1731,15 +1736,23 @@ void SoftRenderer::ResolveDeferredFrame()
 {
     if (!FrameDeferred) return;
 
-    if (GPU::Experimental3DFrameskip && (GPU::SkipFrameDrawing || GPU::Skip3DFrame) &&
-        FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
-        ++FrameskipDiagnostics::Blocked3DFrames;
+
     FrameDeferred = false;
     StartRasterization();
 }
 
+void SoftRenderer::BeginVisibleFrame()
+{
+    if (!FrameDeferred || !RenderThreadRunning.load(std::memory_order_relaxed)) return;
+    if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Stats.starts;
+    ResolveDeferredFrame();
+}
+
 void SoftRenderer::SyncRenderState()
 {
+    if (FrameDeferred && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        ++FrameskipDiagnostics::Stats.sync;
     ResolveDeferredFrame();
     WaitForRender();
     RasterValid = false;
@@ -1840,23 +1853,34 @@ void SoftRenderer::RenderThreadFunc()
 
 void SoftRenderer::DiscardLine(int line)
 {
-    if (FrameDeferred && GPU::Experimental3DFrameskip && GPU::CanSkipFrameSafely())
+    // No consumer reads this line. A later capture still waits in GetLine,
+    // and VCount144 joins the worker before its inputs can change.
+    if (!FrameDeferred) return;
+    if (GPU::Experimental3DFrameskip)
     {
-        DiscardedLines = true;
-        return;
+        const auto block = GPU::FrameSkipBlock();
+        if (block == GPU::SkipBlock::None)
+        {
+            DiscardedLines = true;
+            return;
+        }
+        FrameskipDiagnostics::RecordBlock(block);
     }
-    GetLine(line);
+    ResolveDeferredFrame();
 }
 
 u32* SoftRenderer::GetLine(int line)
 {
-    // Reuse completed pixels only while no capture/FIFO needs current data.
-    if (FrameDeferred && GPU::Experimental3DFrameskip && GPU::Skip3DFrame &&
-        LastRasterAvailable && GPU::CanSkipFrameSafely())
+    if (FrameDeferred && GPU::Experimental3DFrameskip &&
+        (GPU::Skip3DFrame || GPU::SkipFrameDrawing))
     {
-        DiscardedLines = true;
-        ReusedLines = true;
-        return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
+        const auto block = GPU::FrameSkipBlock();
+        if (GPU::Skip3DFrame && LastRasterAvailable && block == GPU::SkipBlock::None)
+        {
+            DiscardedLines = ReusedLines = true;
+            return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
+        }
+        FrameskipDiagnostics::RecordBlock(block);
     }
     ResolveDeferredFrame();
     // If capture or FIFO use appears after earlier discarded lines, catch up
@@ -1874,6 +1898,8 @@ u32* SoftRenderer::GetLine(int line)
                                                      std::memory_order_relaxed))
             {
                 FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+                if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+                    ++FrameskipDiagnostics::Stats.lineWaits;
                 Platform::Semaphore_Wait(Sema_ScanlineCount);
             }
         }

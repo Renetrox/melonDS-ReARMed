@@ -1,6 +1,7 @@
 #ifndef MELONDS_FRAMESKIP_DIAGNOSTICS_H
 #define MELONDS_FRAMESKIP_DIAGNOSTICS_H
 
+#include "SkipBlock.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -12,7 +13,28 @@ using Clock = std::chrono::steady_clock;
 inline std::atomic<bool> Enabled{false};
 inline unsigned Avoided2DLines = 0;
 inline unsigned Skipped3DFrames = 0;
-inline unsigned Blocked3DFrames = 0;
+// Written only by the emulation thread. Count at most one refusal per retro_run.
+struct SkipStats
+{
+    unsigned blocked = 0, capture = 0, latch = 0, fifo = 0, dma = 0;
+    unsigned missing = 0, sync = 0, lineWaits = 0, joins = 0, starts = 0;
+    bool reported = false;
+};
+inline SkipStats Stats;
+inline void RecordBlock(GPU::SkipBlock reason)
+{
+    if (Stats.reported || !Enabled.load(std::memory_order_relaxed)) return;
+    Stats.reported = true;
+    ++Stats.blocked;
+    switch (reason)
+    {
+    case GPU::SkipBlock::Capture: ++Stats.capture; break;
+    case GPU::SkipBlock::Latch: ++Stats.latch; break;
+    case GPU::SkipBlock::FIFO: ++Stats.fifo; break;
+    case GPU::SkipBlock::DMA: ++Stats.dma; break;
+    case GPU::SkipBlock::None: ++Stats.missing; break;
+    }
+}
 inline unsigned Reused3DFrames = 0;
 inline unsigned Early3DFrames = 0;
 inline std::atomic<unsigned> TextureCacheHits{0};

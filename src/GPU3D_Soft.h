@@ -44,6 +44,7 @@ public:
     void DiscardLine(int line) override;
     void SyncRenderState() override;
 
+    void BeginVisibleFrame();
     void SetupRenderThread();
     void StopRenderThread();
 private:
@@ -127,6 +128,14 @@ private:
 
                 this->shift = 8;
             }
+        }
+
+        // Linear Z needs only the offset. Delay the perspective divide
+        // until a fragment survives both depth tests.
+        void SetDepthX(s32 position, bool wbuffer)
+        {
+            if (wbuffer) SetX(position);
+            else x = position - x0;
         }
 
         void SetX(s32 x)

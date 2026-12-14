@@ -22,6 +22,7 @@
 #ifdef __LIBRETRO__
 #undef FILE
 #endif
+#include "SkipBlock.h"
 #include <memory>
 #ifdef __LIBRETRO__
 #include <streams/file_stream.h>
@@ -616,7 +617,8 @@ extern bool SkipFrameDrawing;
 extern bool Experimental3DFrameskip;
 extern bool Skip3DFrame;
 extern bool PreferEarly3D;
-bool CanSkipFrameSafely();
+
+SkipBlock FrameSkipBlock();
 void StartFrame();
 void FinishFrame(u32 lines);
 void StartScanline(u32 line);

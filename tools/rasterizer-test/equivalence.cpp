@@ -126,6 +126,25 @@ struct RasterizerEquivalenceTest
 
     static void Run()
     {
+        // Compare deferred perspective setup with the original eager path.
+        for (int width : {0, 1, 7, 256})
+        for (int w : {127, 128, 8191})
+        for (bool useW : {false, true})
+        {
+            SoftRenderer::Interpolator<0> eager(-3, width-3, 128, w);
+            SoftRenderer::Interpolator<0> delayed(-3, width-3, 128, w);
+            for (int x = -3; x <= width-3; ++x)
+            {
+                eager.SetX(x);
+                delayed.SetDepthX(x, useW);
+                assert(eager.InterpolateZ(0x800000, w == 128 ? 0x800000 : 12, useW) ==
+                       delayed.InterpolateZ(0x800000, w == 128 ? 0x800000 : 12, useW));
+                if (x & 1) continue; // rejected fragment
+                if (!useW) delayed.SetX(x);
+                assert(eager.Interpolate(-512, 1234) == delayed.Interpolate(-512, 1234));
+            }
+        }
+
         auto scalar = std::make_unique<SoftRenderer>();
         auto simd = std::make_unique<SoftRenderer>();
         CheckPolygonBands(*scalar);
