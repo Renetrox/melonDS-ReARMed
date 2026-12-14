@@ -220,6 +220,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "melonds_rearmed_decoded_texture_cache", "Decoded Texture Cache (Experimental)", NULL,
+      "Cache decoded color and alpha for frequently reused 3D textures, up to 8 MiB. Software renderer only. Disable for comparison or if performance regresses.",
+      NULL, "video",
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
       "melonds_rearmed_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
       "Log frameskip counts and separate ARM9, ARM7, 2D and 3D rendering times to the terminal once per second. CPU times cover interpreted execution.",
       NULL, "video",

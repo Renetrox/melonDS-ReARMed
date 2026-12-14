@@ -80,12 +80,57 @@ struct RasterizerEquivalenceTest
         assert(color == 0 && alpha == 31);
     }
 
+    static void CheckDecodedTextures(SoftRenderer& renderer)
+    {
+        std::mt19937 random(0x54455843);
+        for (auto& byte : GPU::VRAMFlat_Texture) byte = random();
+        for (auto& byte : GPU::VRAMFlat_TexPal) byte = random();
+        renderer.InvalidateCompressedPalettes();
+        renderer.TextureCache.Clear();
+        for (u32 format = 1; format <= 7; ++format)
+        for (u32 transparent = 0; transparent <= 1; ++transparent)
+        {
+            const u32 param = (format << 26) | (transparent << 29) | (1u << 20) | 0xFFF0u;
+            const u32 palette = 0x1FFEu;
+            const u32* cached = renderer.AcquireDecodedTexture(param, palette);
+            assert(cached);
+            for (u32 wrap = 0; wrap < 16; ++wrap)
+            {
+                const u32 sampling = param | (wrap << 16);
+                assert(renderer.AcquireDecodedTexture(sampling, palette) == cached);
+                for (int y = -12; y < 24; ++y)
+                for (int x = -20; x < 36; ++x)
+                {
+                    u16 c0, c1;
+                    u8 a0, a1;
+                    renderer.TextureLookup(sampling, palette, x * 16 + 3, y * 16 + 9, &c0, &a0);
+                    renderer.TextureLookup(sampling, palette, x * 16 + 3, y * 16 + 9, &c1, &a1, cached);
+                    assert(c0 == c1 && a0 == a1);
+                }
+            }
+        }
+        renderer.TextureCache.Clear();
+        renderer.InvalidateCompressedPalettes();
+        const u32 direct = 7u << 26;
+        GPU::VRAMFlat_Texture[0] = 0x12;
+        GPU::VRAMFlat_Texture[1] = 0x80;
+        auto cached = renderer.AcquireDecodedTexture(direct, 0);
+        assert(cached && cached[0] == (0x8012u | (31u << 16)));
+        renderer.TextureCache.Clear();
+        GPU::VRAMFlat_Texture[0] = 0x34;
+        cached = renderer.AcquireDecodedTexture(direct, 0);
+        assert(cached && cached[0] == (0x8034u | (31u << 16)));
+        assert(!renderer.AcquireDecodedTexture(direct | (7u << 20) | (7u << 23), 0));
+        renderer.TextureCache.Clear();
+    }
+
     static void Run()
     {
         auto scalar = std::make_unique<SoftRenderer>();
         auto simd = std::make_unique<SoftRenderer>();
         CheckPolygonBands(*scalar);
         CheckCompressedPalettes(*scalar);
+        CheckDecodedTextures(*scalar);
         std::mt19937 random(0x52415354);
 
         for (std::size_t i = 0; i < sizeof(scalar->ColorBuffer) / sizeof(u32); ++i)

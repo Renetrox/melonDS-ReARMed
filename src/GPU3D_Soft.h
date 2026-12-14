@@ -20,6 +20,7 @@
 
 #include "GPU3D.h"
 #include "Platform.h"
+#include "GPU3D_TextureCache.h"
 #include <thread>
 #include <atomic>
 
@@ -449,6 +450,8 @@ private:
     struct RendererPolygon
     {
         Polygon* PolyData;
+        const u32* DecodedTexels = nullptr;
+        bool TextureResolved = false;
 
         Slope<0> SlopeL;
         Slope<1> SlopeR;
@@ -476,8 +479,12 @@ private:
     CompressedPalette CompressedPalettes[CompressedPaletteCount];
     void InvalidateCompressedPalettes();
     void LookupCompressedTexel(u32 address, u32 palette, unsigned column, u16* color, u8* alpha);
-    void TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha);
-    u32 RenderPixel(Polygon* polygon, u8 vr, u8 vg, u8 vb, s16 s, s16 t);
+    DecodedTextureCache TextureCache;
+    bool UseDecodedTextures = false;
+    const u32* AcquireDecodedTexture(u32 texparam, u32 texpal);
+    void DecodeTexel(u32 texparam, u32 texpal, s32 width, s32 s, s32 t, u16* color, u8* alpha);
+    void TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha, const u32* decoded = nullptr);
+    u32 RenderPixel(RendererPolygon* rp, u8 vr, u8 vg, u8 vb, s16 s, s16 t);
     void PlotTranslucentPixel(u32 pixeladdr, u32 color, u32 z, u32 polyattr, u32 shadow);
     void SetupPolygonLeftEdge(RendererPolygon* rp, s32 y);
     void SetupPolygonRightEdge(RendererPolygon* rp, s32 y);

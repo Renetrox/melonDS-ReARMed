@@ -540,6 +540,7 @@ all: $(TARGET)
 src/GPU.o src/GPU3D_Soft.o: src/GPU3D_Soft.h
 src/GPU.o src/GPU2D_Soft.o src/GPU3D_Soft.o: src/NonStupidBitfield.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
+src/GPU.o src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_TextureCache.h
 src/libretro/libretro.o: src/libretro/libretro_core_options.h
 src/GPU2D_Soft.o src/GPU3D_Soft.o src/GPU3D_OpenGL.o src/NDS.o src/libretro/libretro.o: src/FrameskipDiagnostics.h
 

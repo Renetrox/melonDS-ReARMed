@@ -19,6 +19,7 @@
 #include "GPU.h"
 #include "GPU2D_Soft.h"
 #include "GPU3D_RasterSIMD.h"
+#include "GPU3D_TextureCache.h"
 #include "SPU.h"
 #include "version.h"
 #include "frontend/FrontendUtil.h"
@@ -117,6 +118,9 @@ static void reset_frameskip_diagnostics()
    FrameskipDiagnostics::Blocked3DFrames = 0;
    FrameskipDiagnostics::Reused3DFrames = 0;
    FrameskipDiagnostics::Early3DFrames = 0;
+   FrameskipDiagnostics::TextureCacheHits.exchange(0, std::memory_order_relaxed);
+   FrameskipDiagnostics::TextureCacheDecodes.exchange(0, std::memory_order_relaxed);
+   FrameskipDiagnostics::TextureCacheFallbacks.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Wait3DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::ARM9InterpreterNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::ARM7InterpreterNs.exchange(0, std::memory_order_relaxed);
@@ -135,12 +139,15 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
    const auto render2D = Render2DNs.exchange(0, std::memory_order_relaxed);
    const auto render3D = Render3DNs.exchange(0, std::memory_order_relaxed);
    const auto wait3D = Wait3DNs.exchange(0, std::memory_order_relaxed);
+   const auto texHits = TextureCacheHits.exchange(0, std::memory_order_relaxed);
+   const auto texDecodes = TextureCacheDecodes.exchange(0, std::memory_order_relaxed);
+   const auto texFallbacks = TextureCacheFallbacks.exchange(0, std::memory_order_relaxed);
    using Milliseconds = std::chrono::duration<double, std::milli>;
    fallback_log(RETRO_LOG_INFO,
       "[melonDS] Frameskip: emulated=%u rendered=%u skipped=%u safe_blocked=%u "
       "2D_lines_avoided=%u 3D_skipped=%u 3D_safe_blocked=%u "
       "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f "
-       "3D_reused=%u 3D_early=%u 3D_wait_ms=%.3f adaptive_debt_ms=%.3f arm9_interpreter_ms=%.3f arm7_interpreter_ms=%.3f\n",
+       "3D_reused=%u 3D_early=%u 3D_wait_ms=%.3f adaptive_debt_ms=%.3f arm9_interpreter_ms=%.3f arm7_interpreter_ms=%.3f texcache_hits=%u texcache_decodes=%u texcache_fallbacks=%u\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
       Skipped3DFrames, Blocked3DFrames,
@@ -149,7 +156,7 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
       Milliseconds(std::chrono::nanoseconds(render3D)).count(), Reused3DFrames, Early3DFrames,
        Milliseconds(std::chrono::nanoseconds(wait3D)).count(), adaptive_cadence.DebtMs(),
       Milliseconds(std::chrono::nanoseconds(arm9)).count(),
-      Milliseconds(std::chrono::nanoseconds(arm7)).count());
+      Milliseconds(std::chrono::nanoseconds(arm7)).count(), texHits, texDecodes, texFallbacks);
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;
@@ -514,6 +521,10 @@ static void check_variables(bool init)
 
    var = {"melonds_rearmed_experimental_simd_rasterizer", nullptr};
    GPU3D::RasterSIMD::Enabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+      var.value && !strcmp(var.value, "enabled"), std::memory_order_relaxed);
+
+   var = {"melonds_rearmed_decoded_texture_cache", nullptr};
+   GPU3D::DecodedTextureCacheEnabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled"), std::memory_order_relaxed);
 
    var = {"melonds_rearmed_frameskip_diagnostics", nullptr};
@@ -1146,6 +1157,8 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
 
    check_variables(true);
 
+   log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] decoded texture cache=%d\n",
+      static_cast<int>(GPU3D::DecodedTextureCacheEnabled.load(std::memory_order_relaxed)));
    log_cb(RETRO_LOG_INFO, "[melonDS-ReARMed] startup: frameskip=%d 3D_skip=%d SIMD3D=%d threaded=%d\n",
       static_cast<int>(frameskip_mode), static_cast<int>(GPU::Experimental3DFrameskip),
       static_cast<int>(GPU3D::RasterSIMD::Enabled.load(std::memory_order_relaxed)),

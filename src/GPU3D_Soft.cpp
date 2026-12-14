@@ -117,6 +117,7 @@ void SoftRenderer::Reset()
     LastRasterAvailable = false;
     ReusedLines = false;
     InvalidateCompressedPalettes();
+    TextureCache.Clear();
     memset(ColorBuffer, 0, BufferSize * 2 * 4);
     memset(DepthBuffer, 0, BufferSize * 2 * 4);
     memset(AttrBuffer, 0, BufferSize * 2 * 4);
@@ -139,9 +140,8 @@ void SoftRenderer::SetRenderSettings(GPU::RenderSettings& settings)
         StartRasterization();
 }
 
-RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha)
+RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha, const u32* decoded)
 {
-    u32 vramaddr = (texparam & 0xFFFF) << 3;
 
     s32 width = 8 << ((texparam >> 20) & 0x7);
     s32 height = 8 << ((texparam >> 23) & 0x7);
@@ -185,6 +185,19 @@ RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 
         else if (t >= height) t = height-1;
     }
 
+    if (decoded)
+    {
+        const u32 texel = decoded[t * width + s];
+        *color = static_cast<u16>(texel);
+        *alpha = static_cast<u8>(texel >> 16);
+        return;
+    }
+    DecodeTexel(texparam, texpal, width, s, t, color, alpha);
+}
+
+void SoftRenderer::DecodeTexel(u32 texparam, u32 texpal, s32 width, s32 s, s32 t, u16* color, u8* alpha)
+{
+    u32 vramaddr = (texparam & 0xFFFF) << 3;
     u8 alpha0;
     if (texparam & (1<<29)) alpha0 = 0;
     else                    alpha0 = 31;
@@ -263,6 +276,27 @@ RASTERIZER_STAGE void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 
         }
         break;
     }
+}
+
+const u32* SoftRenderer::AcquireDecodedTexture(u32 texparam, u32 texpal)
+{
+    DecodedTextureCache::Result result;
+    const u32* decoded = TextureCache.Acquire(texparam, texpal,
+        [this, texparam, texpal](unsigned x, unsigned y, unsigned width) -> u32
+        {
+            u16 color = 0;
+            u8 alpha = 0;
+            DecodeTexel(texparam, texpal, width, x, y, &color, &alpha);
+            return u32(color) | (u32(alpha) << 16);
+        }, result);
+    if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+    {
+        using Result = DecodedTextureCache::Result;
+        if (result == Result::Hit) ++FrameskipDiagnostics::TextureCacheHits;
+        else if (result == Result::Decoded) ++FrameskipDiagnostics::TextureCacheDecodes;
+        else ++FrameskipDiagnostics::TextureCacheFallbacks;
+    }
+    return decoded;
 }
 
 void SoftRenderer::InvalidateCompressedPalettes()
@@ -396,8 +430,9 @@ u32 AlphaBlend(u32 srccolor, u32 dstcolor, u32 alpha)
     return srcR | (srcG << 8) | (srcB << 16) | (dstalpha << 24);
 }
 
-RASTERIZER_STAGE u32 SoftRenderer::RenderPixel(Polygon* polygon, u8 vr, u8 vg, u8 vb, s16 s, s16 t)
+RASTERIZER_STAGE u32 SoftRenderer::RenderPixel(RendererPolygon* rp, u8 vr, u8 vg, u8 vb, s16 s, s16 t)
 {
+    Polygon* polygon = rp->PolyData;
     u8 r, g, b, a;
 
     u32 blendmode = (polygon->Attr >> 4) & 0x3;
@@ -433,7 +468,13 @@ RASTERIZER_STAGE u32 SoftRenderer::RenderPixel(Polygon* polygon, u8 vr, u8 vg, u
         u8 tr, tg, tb;
 
         u16 tcolor; u8 talpha;
-        TextureLookup(polygon->TexParam, polygon->TexPalette, s, t, &tcolor, &talpha);
+        if (UseDecodedTextures && !rp->TextureResolved)
+        {
+            // Only resolve textures of polygons that actually pass depth testing.
+            rp->DecodedTexels = AcquireDecodedTexture(polygon->TexParam, polygon->TexPalette);
+            rp->TextureResolved = true;
+        }
+        TextureLookup(polygon->TexParam, polygon->TexPalette, s, t, &tcolor, &talpha, rp->DecodedTexels);
 
         tr = (tcolor << 1) & 0x3E; if (tr) tr++;
         tg = (tcolor >> 4) & 0x3E; if (tg) tg++;
@@ -605,6 +646,8 @@ void SoftRenderer::SetupPolygon(SoftRenderer::RendererPolygon* rp, Polygon* poly
     s32 ytop = polygon->YTop, ybot = polygon->YBottom;
 
     rp->PolyData = polygon;
+    rp->DecodedTexels = nullptr;
+    rp->TextureResolved = false;
 
     rp->CurVL = vtop;
     rp->CurVR = vtop;
@@ -1053,7 +1096,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
         s16 s = interpX.Interpolate(sl, sr);
         s16 t = interpX.Interpolate(tl, tr);
 
-        u32 color = RenderPixel(polygon, vr>>3, vg>>3, vb>>3, s, t);
+        u32 color = RenderPixel(rp, vr>>3, vg>>3, vb>>3, s, t);
         u8 alpha = color >> 24;
 
         // alpha test
@@ -1149,7 +1192,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
         s16 s = interpX.Interpolate(sl, sr);
         s16 t = interpX.Interpolate(tl, tr);
 
-        u32 color = RenderPixel(polygon, vr>>3, vg>>3, vb>>3, s, t);
+        u32 color = RenderPixel(rp, vr>>3, vg>>3, vb>>3, s, t);
         u8 alpha = color >> 24;
 
         // alpha test
@@ -1224,7 +1267,7 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
         s16 s = interpX.Interpolate(sl, sr);
         s16 t = interpX.Interpolate(tl, tr);
 
-        u32 color = RenderPixel(polygon, vr>>3, vg>>3, vb>>3, s, t);
+        u32 color = RenderPixel(rp, vr>>3, vg>>3, vb>>3, s, t);
         u8 alpha = color >> 24;
 
         // alpha test
@@ -1633,6 +1676,9 @@ RASTERIZER_STAGE void SoftRenderer::ClearBuffers()
 
 void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
 {
+    UseDecodedTextures = DecodedTextureCacheEnabled.load(std::memory_order_relaxed);
+    if (UseDecodedTextures) TextureCache.BeginFrame();
+    else TextureCache.Clear();
     const int groups = PreparePolygons(polygons, npolys);
     RenderScanline(0, groups);
 
@@ -1699,6 +1745,7 @@ void SoftRenderer::SyncRenderState()
     RasterValid = false;
     LastRasterAvailable = false;
     InvalidateCompressedPalettes();
+    TextureCache.Clear();
 }
 
 void SoftRenderer::RenderFrame()
@@ -1716,6 +1763,10 @@ void SoftRenderer::RenderFrame()
     bool texPalChanged = GPU::MakeVRAMFlat_TexPalCoherent(texPalDirty);
     if (texPalChanged)
         InvalidateCompressedPalettes();
+    // Both flat VRAM snapshots are coherent and the previous worker is done.
+    // Conservative global invalidation also covers compressed block metadata.
+    if (textureChanged || texPalChanged)
+        TextureCache.Clear();
 
     FrameIdentical = RasterValid && !(textureChanged || texPalChanged) && RenderFrameIdentical;
     const bool early = GPU::Experimental3DFrameskip && GPU::PreferEarly3D &&
