@@ -184,3 +184,7 @@ En x86-64 se reprodujeron 300 cuadros desde el mismo guardado de la parrilla de 
 Base: test/simd-rasterizer (31a2830). No modifica RetroPie ni ES-X. Independent 3D Frameskip (Experimental) ofrece Disabled (predeterminado), Fixed y Adaptive; con Frameskip general Disabled, conserva el 2D actual y puede reutilizar la última imagen 3D completa. Independent 3D Frameskip Limit: 1–5 (predeterminado 1). Software únicamente. Una captura/FIFO, incluso tardía, obliga a resolver el rasterizado actual; una captura tardía puede provocar discontinuidades visuales. Adaptive acumula deuda acotada con todos los cuadros, incluidos los omitidos. El hilo 3D puede comenzar en VCount215 si la cadencia obliga a renderizar el cuadro siguiente. Diagnósticos: 3D_reused, 3D_early, 3D_wait_ms, adaptive_debt_ms. No se altera la geometría ni la temporización emulada.
 
 Pruebas pendientes: ejecutar la sonda existente con MELONDS_TEST_3D_MODE=fixed y adaptive, Frameskip general disabled, captura 0/1/2, con y sin hilo y SIMD. Comparar CPU/audio/captura; el vídeo puede diferir intencionadamente. Probar cambios de opciones y estados. Prueba aislada del controlador: `c++ -std=c++17 tools/frameskip-test/cadence.cpp -o /tmp/melonds-cadence && /tmp/melonds-cadence`. No se declara validación en hardware de esta revisión.
+
+## Búsqueda de bloques JIT en línea
+
+ARM9 y ARM7 consultan la misma tabla de bloques en línea. La dirección base se guarda al finalizar correctamente la inicialización del JIT y se descarta al cerrarlo. Se mantienen las comprobaciones de temporización entre bloques.

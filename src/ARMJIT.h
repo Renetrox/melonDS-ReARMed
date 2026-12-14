@@ -49,7 +49,17 @@ void CompileBlock(ARM* cpu);
 
 void ResetBlockCache();
 
-JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr);
+// Fixed for the lifetime of the compiler, including block-cache resets.
+extern const u8* BlockEntryBase;
+
+inline JitBlockEntry LookUpBlock(u32 num, const u64* entries, u32 offset, u32 addr)
+{
+    const u64 entry = entries[offset / 2];
+    if ((entry >> 32) != (addr | num))
+        return nullptr;
+
+    return reinterpret_cast<JitBlockEntry>(BlockEntryBase + static_cast<u32>(entry));
+}
 bool SetupExecutableRegion(u32 num, u32 blockAddr, u64*& entry, u32& start, u32& size);
 
 void JitEnableWrite();

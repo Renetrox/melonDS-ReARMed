@@ -208,14 +208,14 @@ public:
         return Gen::R(RegCache.Mapping[reg]);
     }
 
-    JitBlockEntry AddEntryOffset(u32 offset)
+    u8* GetEntryBase()
     {
-        return (JitBlockEntry)(ResetStart + offset);
+        return ResetStart;
     }
 
     u32 SubEntryOffset(JitBlockEntry entry)
     {
-        return (u8*)entry - ResetStart;
+        return (u8*)entry - GetEntryBase();
     }
 
     void SwitchToNearCode()

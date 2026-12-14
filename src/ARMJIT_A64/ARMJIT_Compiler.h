@@ -223,14 +223,14 @@ public:
 
     void Comp_BranchSpecialBehaviour(bool taken);
 
-    JitBlockEntry AddEntryOffset(u32 offset)
+    u8* GetEntryBase()
     {
-        return (JitBlockEntry)(GetRXBase() + offset);
+        return GetRXBase();
     }
 
     u32 SubEntryOffset(JitBlockEntry entry)
     {
-        return (u8*)entry - GetRXBase();
+        return (u8*)entry - GetEntryBase();
     }
 
     bool IsJITFault(u8* pc);

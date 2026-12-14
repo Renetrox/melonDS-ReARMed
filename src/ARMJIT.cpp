@@ -56,6 +56,7 @@ namespace ARMJIT
 //#define JIT_DEBUGPRINT(msg, ...) printf(msg, ## __VA_ARGS__)
 
 Compiler* JITCompiler;
+const u8* BlockEntryBase;
 
 
 std::unordered_map<u32, JitBlock*> JitBlocks9;
@@ -317,6 +318,7 @@ bool Init()
         JITCompiler = nullptr;
         return false;
     }
+    BlockEntryBase = JITCompiler->GetEntryBase();
     return true;
 }
 
@@ -328,6 +330,7 @@ void DeInit()
 
     delete JITCompiler;
     JITCompiler = nullptr;
+    BlockEntryBase = nullptr;
 }
 
 void Reset()
@@ -1099,18 +1102,10 @@ void CheckAndInvalidate(u32 addr)
         InvalidateByAddr(localAddr);
 }
 
-JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr)
-{
-    u64* entry = &entries[offset / 2];
-    if (*entry >> 32 == (addr | num))
-        return JITCompiler->AddEntryOffset((u32)*entry);
-    return NULL;
-}
-
 void blockSanityCheck(u32 num, u32 blockAddr, JitBlockEntry entry)
 {
     u32 localAddr = LocaliseCodeAddress(num, blockAddr);
-    assert(JITCompiler->AddEntryOffset((u32)FastBlockLookupRegions[localAddr >> 27][(localAddr & 0x7FFFFFF) / 2]) == entry);
+    assert(LookUpBlock(num, FastBlockLookupRegions[localAddr >> 27], localAddr & 0x7FFFFFF, blockAddr) == entry);
 }
 
 bool SetupExecutableRegion(u32 num, u32 blockAddr, u64*& entry, u32& start, u32& size)

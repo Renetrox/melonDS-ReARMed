@@ -542,6 +542,10 @@ src/GPU.o src/GPU2D_Soft.o src/GPU3D_Soft.o: src/NonStupidBitfield.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
 src/GPU.o src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_TextureCache.h
 src/libretro/libretro.o: src/libretro/libretro_core_options.h
+src/ARM.o src/ARMJIT.o: src/ARMJIT.h
+src/ARMJIT.o: src/ARMJIT_A64/ARMJIT_Compiler.h src/ARMJIT_x64/ARMJIT_Compiler.h
+src/ARMJIT_A64/ARMJIT_Compiler.o: src/ARMJIT_A64/ARMJIT_Compiler.h src/ARMJIT.h
+src/ARMJIT_x64/ARMJIT_Compiler.o: src/ARMJIT_x64/ARMJIT_Compiler.h src/ARMJIT.h
 src/GPU2D_Soft.o src/GPU3D_Soft.o src/GPU3D_OpenGL.o src/NDS.o src/libretro/libretro.o: src/FrameskipDiagnostics.h
 
 ifeq ($(RASTERIZER_PROFILE),1)
