@@ -1844,7 +1844,7 @@ void SoftRenderer::WaitForRender()
 {
     if (!RenderPending) return;
 
-    FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+    FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::LateRaster ? FrameskipDiagnostics::LateWaitNs : FrameskipDiagnostics::Wait3DNs);
     if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
         ++FrameskipDiagnostics::Stats.joins;
     Platform::Semaphore_Wait(Sema_RenderDone);
@@ -1917,10 +1917,20 @@ void SoftRenderer::RenderFrame()
         TextureCache.Clear();
 
     FrameIdentical = RasterValid && !(textureChanged || texPalChanged) && RenderFrameIdentical;
-    const bool early = GPU::Experimental3DFrameskip && GPU::PreferEarly3D &&
+    using namespace FrameskipDiagnostics;
+    LateRaster = false;
+    // At line 215 all visible capture reads for this frame are known.
+    CaptureStreak = CaptureRows ? std::min(2u, CaptureStreak + 1) : 0;
+    const bool predict = CaptureStreak == 2;
+    const bool early = GPU::Experimental3DFrameskip && (GPU::PreferEarly3D || predict) &&
         RenderThreadRunning.load(std::memory_order_relaxed);
     FrameDeferred = GPU::Experimental3DFrameskip && !early;
     ReusedLines = false;
+    if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+    {
+        Stats.identical += FrameIdentical;
+        Stats.predicted += early && predict && !GPU::PreferEarly3D && !FrameIdentical;
+    }
     if (early && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
         ++FrameskipDiagnostics::Early3DFrames;
     if (!FrameDeferred)
@@ -1997,17 +2007,20 @@ void SoftRenderer::DiscardLine(int line)
 
 u32* SoftRenderer::GetLine(int line)
 {
-    if (FrameDeferred && GPU::Experimental3DFrameskip &&
+    if (GPU::Experimental3DFrameskip &&
         (GPU::Skip3DFrame || GPU::SkipFrameDrawing))
     {
         const auto block = GPU::FrameSkipBlock();
-        if (GPU::Skip3DFrame && LastRasterAvailable && block == GPU::SkipBlock::None)
+        if (FrameDeferred && GPU::Skip3DFrame && LastRasterAvailable && block == GPU::SkipBlock::None)
         {
             ReusedLines = true;
             return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
         }
-        FrameskipDiagnostics::RecordBlock(block);
+        if (FrameDeferred || block != GPU::SkipBlock::None)
+            FrameskipDiagnostics::RecordBlock(block);
     }
+    if (FrameDeferred && !FrameIdentical)
+        FrameskipDiagnostics::LateRaster = true;
     ResolveDeferredFrame();
     // If capture or FIFO use appears after earlier discarded lines, catch up
     // to the requested line before exposing the pixels to the 2D renderer.
@@ -2016,7 +2029,7 @@ u32* SoftRenderer::GetLine(int line)
         int ready = PublishedLines.load(std::memory_order_acquire);
         if (ready <= line)
         {
-            FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+            FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::LateRaster ? FrameskipDiagnostics::LateWaitNs : FrameskipDiagnostics::Wait3DNs);
             auto now = []() -> long long {
                 return std::chrono::duration_cast<std::chrono::nanoseconds>(
                     FrameskipDiagnostics::Clock::now().time_since_epoch()).count();

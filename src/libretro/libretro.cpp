@@ -96,6 +96,8 @@ static unsigned skipped_frames = 0;
 static bool recoverFull = false, recover3D = false;
 static bool frameskip_has_frame = false;
 static FrameskipCadence adaptive_cadence;
+static double presentedMs, skippedMs;
+static bool cachedPresentation;
 static FrameskipMode independent_3d_mode = FrameskipMode::Disabled;
 static unsigned independent_3d_limit = 1;
 static unsigned skipped_3d_frames = 0;
@@ -124,6 +126,7 @@ static void reset_frameskip_diagnostics()
    FrameskipDiagnostics::TextureCacheHits.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::TextureCacheDecodes.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::TextureCacheFallbacks.exchange(0, std::memory_order_relaxed);
+   FrameskipDiagnostics::LateWaitNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::Wait3DNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::ARM9InterpreterNs.exchange(0, std::memory_order_relaxed);
    FrameskipDiagnostics::ARM7InterpreterNs.exchange(0, std::memory_order_relaxed);
@@ -141,7 +144,8 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
    const auto arm7 = ARM7InterpreterNs.exchange(0, std::memory_order_relaxed);
    const auto render2D = Render2DNs.exchange(0, std::memory_order_relaxed);
    const auto render3D = Render3DNs.exchange(0, std::memory_order_relaxed);
-   const auto wait3D = Wait3DNs.exchange(0, std::memory_order_relaxed);
+   const auto late = LateWaitNs.exchange(0, std::memory_order_relaxed);
+   const auto wait3D = late + Wait3DNs.exchange(0, std::memory_order_relaxed);
    const auto texHits = TextureCacheHits.exchange(0, std::memory_order_relaxed);
    const auto texDecodes = TextureCacheDecodes.exchange(0, std::memory_order_relaxed);
    const auto texFallbacks = TextureCacheFallbacks.exchange(0, std::memory_order_relaxed);
@@ -152,7 +156,9 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
       "emulation_avg_ms=%.3f render_2D_ms=%.3f render_3D_ms=%.3f "
        "3D_reused=%u 3D_early=%u 3D_wait_ms=%.3f adaptive_debt_ms=%.3f arm9_interpreter_ms=%.3f arm7_interpreter_ms=%.3f texcache_hits=%u texcache_decodes=%u texcache_fallbacks=%u "
       "3D_capture=%u 3D_latch=%u 3D_fifo=%u 3D_dma=%u 3D_no_buffer=%u "
-      "3D_state_sync=%u 3D_line_waits=%u 3D_joins=%u 3D_visible_starts=%u parallel=%u serial=%u requested=%u effective=%u bands_avoided=%u\n",
+      "3D_state_sync=%u 3D_line_waits=%u 3D_joins=%u 3D_visible_starts=%u parallel=%u serial=%u requested=%u effective=%u bands_avoided=%u "
+      "2D_effective=%u 3D_identical=%u 3D_predicted=%u host_repeats=%u 3D_deferred_wait_ms=%.3f "
+      "raw_rows=%u composite_rows=%u rows_128x128=%u rows_256x64=%u rows_256x128=%u rows_256x192=%u\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
       Skipped3DFrames, Stats.blocked,
@@ -164,7 +170,9 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
       Milliseconds(std::chrono::nanoseconds(arm7)).count(), texHits, texDecodes, texFallbacks,
       Stats.capture, Stats.latch, Stats.fifo, Stats.dma, Stats.missing,
       Stats.sync, Stats.lineWaits, Stats.joins, Stats.starts, Parallel.exchange(0), Serial.exchange(0),
-      Stats.requested, Stats.effective, Stats.bands);
+      Stats.requested, Stats.effective, Stats.bands, Stats.skipped2D, Stats.identical,
+      Stats.predicted, Stats.repeats, late / 1e6, Stats.rawRows, Stats.compositeRows,
+      Stats.sizes[0], Stats.sizes[1], Stats.sizes[2], Stats.sizes[3]);
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;
@@ -180,6 +188,9 @@ static void reset_frameskip()
    recoverFull = recover3D = false;
    frameskip_has_frame = false;
    adaptive_cadence.Reset();
+   presentedMs = skippedMs = 0;
+   cachedPresentation = false;
+   FrameskipDiagnostics::CaptureStreak = 0;
    skipped_3d_frames = 0;
    GPU::Skip3DFrame = false;
    GPU::PreferEarly3D = false;
@@ -946,9 +957,11 @@ void retro_run(void)
 {
    if (!content_loaded) return;
    update_input(&input_state);
+   bool repeat = false;
 
    if (input_state.swap_screens_btn != swapped_screens)
    {
+      cachedPresentation = false;
       if (toggle_swap_screen)
       {
          if (swapped_screens == false)
@@ -1018,12 +1031,17 @@ void retro_run(void)
          (skip3d ? skipped_3d_frames + 1 : 0) < independent_3d_limit;
       GPU::PreferEarly3D = software && !nextFullMaySkip && !next3DMaySkip;
       FrameskipDiagnostics::SavedRaster = false;
+      FrameskipDiagnostics::CaptureRows = FrameskipDiagnostics::AvoidedThisFrame = 0;
       NDS::RunFrame();
+      repeat = skip && cachedPresentation && !cursor_enabled(&input_state);
+      const bool saved2D = skip && FrameskipDiagnostics::AvoidedThisFrame != 0;
       const bool saved = FrameskipDiagnostics::SavedRaster;
       recover3D = want3d && !saved;
-      recoverFull = wantFull && (!skip || (coupled_3d_skip && !saved));
+      recoverFull = wantFull && !skip;
       if (diagnose)
       {
+         FrameskipDiagnostics::Stats.skipped2D += saved2D;
+         FrameskipDiagnostics::Stats.repeats += repeat;
          FrameskipDiagnostics::Stats.requested += want3d || wantFull;
          FrameskipDiagnostics::Stats.effective += saved || (skip && !coupled_3d_skip);
       }
@@ -1033,7 +1051,15 @@ void retro_run(void)
 
       const auto end = (measure || diagnose) ? Clock::now() : Clock::time_point{};
       if (measure)
-         adaptive_cadence.Observe(std::chrono::duration<double, std::milli>(end - start).count());
+      {
+         const double ms = std::chrono::duration<double, std::milli>(end - start).count();
+         adaptive_cadence.Observe(ms);
+         // Compare actual CPU-side frame durations, including raster stalls.
+         double& average = skip ? skippedMs : presentedMs;
+         average = average ? average + (ms - average) / 8 : ms;
+         if (skip && !saved)
+            recoverFull = !saved2D || !presentedMs || presentedMs - skippedMs < 0.5;
+      }
       skipped_frames = skip ? skipped_frames + 1 : 0;
       skipped_3d_frames = skip3d ? skipped_3d_frames + 1 : 0;
       frameskip_has_frame = true;
@@ -1047,7 +1073,17 @@ void retro_run(void)
       }
    }
 
-   render_frame();
+   // Repeat the already converted host buffer. Cursor overlays and layout
+   // changes require a fresh copy even when the DS front buffer is unchanged.
+   if (repeat)
+      video_cb(screen_layout_data.buffer_ptr, screen_layout_data.buffer_width,
+               screen_layout_data.buffer_height, screen_layout_data.buffer_width * sizeof(uint32_t));
+   else
+   {
+      render_frame();
+      cachedPresentation = current_renderer == CurrentRenderer::Software && !enable_opengl &&
+         screen_layout_data.buffer_ptr && !cursor_enabled(&input_state);
+   }
 
    audio_callback();
 
@@ -1059,6 +1095,7 @@ void retro_run(void)
       struct retro_system_av_info updated_av_info;
       retro_get_system_av_info(&updated_av_info);
       environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &updated_av_info);
+      cachedPresentation = false;
       clean_screenlayout_buffer(&screen_layout_data);
    }
 

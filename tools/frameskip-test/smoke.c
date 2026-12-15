@@ -164,6 +164,13 @@ static void video(const void *pixels, unsigned width, unsigned height, size_t pi
 #ifdef AUDIO_BENCH
     uint64_t start = cpu_ns();
 #endif
+    if (getenv("MELONDS_SNAPSHOTS") && !(frame_number % 120)) {
+        char name[1024];
+        snprintf(name, sizeof(name), "%s/%05u.bgra", directory, frame_number);
+        FILE *snapshot = fopen(name, "wb");
+        assert(snapshot && fwrite(pixels, pitch, height, snapshot) == height);
+        fclose(snapshot);
+    }
     video_hash[frame_number] = hash_bytes(0, pixels, pitch * height);
 #ifdef AUDIO_BENCH
     hashing += cpu_ns() - start;
@@ -186,6 +193,9 @@ static size_t audio(const int16_t *samples, size_t count)
 static void input_poll(void) {}
 static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
+    if (!port && device == RETRO_DEVICE_JOYPAD && getenv("MELONDS_KART_INPUT") &&
+        frame_number > 230 && frame_number < 1750 && frame_number % 30 < 5)
+        return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (1 << RETRO_DEVICE_ID_JOYPAD_A) : id == RETRO_DEVICE_ID_JOYPAD_A;
     (void)port;
     (void)device;
     (void)index;
@@ -385,34 +395,36 @@ int main(int argc, char **argv)
                 reset();
             }
 #ifdef AUDIO_BENCH
-            const char *state_path = getenv("AUDIO_STATE");
-            assert(state_path);
-            if (getenv("AUDIO_PREPARE"))
-            {
-                // Warm up once, keeping callback indices inside their arrays.
-                for (rtc_offset = 0; rtc_offset < 1350; ++rtc_offset) run();
-                size_t bytes = serialize_size();
+            if (!getenv("MELONDS_COLD_BOOT")) {
+                const char *state_path = getenv("AUDIO_STATE");
+                assert(state_path);
+                if (getenv("AUDIO_PREPARE"))
+                {
+                    // Warm up once, keeping callback indices inside their arrays.
+                    for (rtc_offset = 0; rtc_offset < 1350; ++rtc_offset) run();
+                    size_t bytes = serialize_size();
+                    void *state = malloc(bytes);
+                    assert(bytes && state && serialize(state, bytes));
+                    FILE *save = fopen(state_path, "wb");
+                    assert(save && fwrite(state, 1, bytes, save) == bytes);
+                    fclose(save);
+                    free(state);
+                    unload_game();
+                    deinit();
+                    return 0;
+                }
+                FILE *save = fopen(state_path, "rb");
+                assert(save && !fseek(save, 0, SEEK_END));
+                long bytes = ftell(save);
+                assert(bytes > 0);
+                rewind(save);
                 void *state = malloc(bytes);
-                assert(bytes && state && serialize(state, bytes));
-                FILE *save = fopen(state_path, "wb");
-                assert(save && fwrite(state, 1, bytes, save) == bytes);
+                assert(state && fread(state, 1, bytes, save) == (size_t)bytes);
                 fclose(save);
+                rtc_offset = 1350;
+                assert(unserialize(state, bytes));
                 free(state);
-                unload_game();
-                deinit();
-                return 0;
             }
-            FILE *save = fopen(state_path, "rb");
-            assert(save && !fseek(save, 0, SEEK_END));
-            long bytes = ftell(save);
-            assert(bytes > 0);
-            rewind(save);
-            void *state = malloc(bytes);
-            assert(state && fread(state, 1, bytes, save) == (size_t)bytes);
-            fclose(save);
-            rtc_offset = 1350;
-            assert(unserialize(state, bytes));
-            free(state);
             hashing = elapsed = 0;
 #endif
             for (frame_number = 0; frame_number < FRAMES; ++frame_number)

@@ -263,11 +263,24 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
     const bool sourceBOnly = ((unit->CaptureCnt >> 29) & 3) == 1;
     const bool raw = (unit->CaptureCnt & (1u << 24)) != 0;
     const bool composite = capture && !sourceBOnly && !raw;
+    if (capture && !sourceBOnly && !accelerated &&
+        (raw || (!forceblank && (unit->DispCnt & 0x188) == 0x108)))
+    {
+        using namespace FrameskipDiagnostics;
+        ++CaptureRows;
+        if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+        {
+            ++Stats.sizes[(unit->CaptureCnt >> 20) & 3];
+            if (raw) ++Stats.rawRows;
+            else ++Stats.compositeRows;
+        }
+    }
 
     if (GPU::SkipFrameDrawing && !accelerated && !composite)
     {
         if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
             ++FrameskipDiagnostics::Avoided2DLines;
+        ++FrameskipDiagnostics::AvoidedThisFrame;
 
         // Release the software 3D line without reading its pixels.
         if (!unit->Num)
