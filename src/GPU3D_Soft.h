@@ -26,11 +26,13 @@
 
 namespace GPU3D
 {
+inline std::atomic<int> RasterWorkers{1};
+
 class SoftRenderer : public Renderer3D
 {
 public:
     SoftRenderer();
-    virtual ~SoftRenderer() override {};
+    virtual ~SoftRenderer() override { StopBands(); }
     virtual bool Init() override;
     virtual void DeInit() override;
     virtual void Reset() override;
@@ -183,11 +185,14 @@ private:
 
             if (wbuffer)
             {
+                // Equal aligned W skips yfactor in SetX. Derive the same
+                // fixed-point ratio without reading stale stack contents.
+                const u32 factor = linear ? (u32)(((s64)x * (1 << shift)) / xdiff) : yfactor;
                 // W-buffering: perspective-correct approx. interpolation
                 if (z0 < z1)
-                    return z0 + (((s64)(z1-z0) * yfactor) >> shift);
+                    return z0 + (((s64)(z1-z0) * factor) >> shift);
                 else
-                    return z1 + (((s64)(z0-z1) * ((1<<shift)-yfactor)) >> shift);
+                    return z1 + (((s64)(z0-z1) * ((1<<shift)-factor)) >> shift);
             }
             else
             {
@@ -485,7 +490,19 @@ private:
         u16 Colors[4];
     };
     static constexpr unsigned CompressedPaletteCount = 512;
-    CompressedPalette CompressedPalettes[CompressedPaletteCount];
+    CompressedPalette CompressedPalettes[4][CompressedPaletteCount];
+    inline static thread_local int PaletteBank = 0;
+    struct BandWorker
+    {
+        Platform::Thread* Thread = nullptr;
+        Platform::Semaphore* Start = nullptr;
+        Platform::Semaphore* Done = nullptr;
+    } Helpers[3];
+    int BandWorkers = 0;
+    int BandGroups = 0;
+    bool StartBands(int workers);
+    void StopBands();
+    void DrawBand(int index);
     void InvalidateCompressedPalettes();
     void LookupCompressedTexel(u32 address, u32 palette, unsigned column, u16* color, u8* alpha);
     DecodedTextureCache TextureCache;

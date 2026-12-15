@@ -102,6 +102,7 @@ bool SoftRenderer::Init()
 void SoftRenderer::DeInit()
 {
     StopRenderThread();
+    StopBands();
 
     Platform::Semaphore_Free(Sema_RenderStart);
     Platform::Semaphore_Free(Sema_RenderDone);
@@ -300,8 +301,9 @@ const u32* SoftRenderer::AcquireDecodedTexture(u32 texparam, u32 texpal)
 
 void SoftRenderer::InvalidateCompressedPalettes()
 {
-    for (auto& palette : CompressedPalettes)
-        palette.Key = ~0u;
+    for (auto& bank : CompressedPalettes)
+        for (auto& palette : bank)
+            palette.Key = ~0u;
 }
 
 static u16 MixCompressedColors(u16 a, u16 b, unsigned weightA, unsigned weightB, unsigned shift)
@@ -323,7 +325,7 @@ void SoftRenderer::LookupCompressedTexel(u32 address, u32 palette, unsigned colu
     const unsigned mode = info >> 14;
     const u32 base = ((palette << 4) + ((info & 0x3FFF) << 2)) & 0x1FFFF;
     const u32 key = base | (mode << 17);
-    auto& decoded = CompressedPalettes[((key * 0x9E3779B1u) >> 23)];
+    auto& decoded = CompressedPalettes[PaletteBank][((key * 0x9E3779B1u) >> 23)];
 
     if (decoded.Key != key)
     {
@@ -922,8 +924,6 @@ RASTERIZER_STAGE void SoftRenderer::RenderPolygonScanline(RendererPolygon* rp, s
     else
         fnDepthTest = DepthTest_LessThan;
 
-    PrevIsShadowMask = false;
-
     if (polygon->YTop != polygon->YBottom)
     {
         if (y >= polygon->Vertices[rp->NextVL]->FinalPosition[1] && rp->CurVL != polygon->VBottom)
@@ -1360,7 +1360,10 @@ void SoftRenderer::RenderScanline(s32 y, int groups)
                 if (polygon->IsShadowMask)
                     RenderShadowMaskScanline(rp, y);
                 else
+                {
+                    PrevIsShadowMask = false;
                     RenderPolygonScanline(rp, y);
+                }
             }
         }
     }
@@ -1676,12 +1679,130 @@ RASTERIZER_STAGE void SoftRenderer::ClearBuffers()
     }
 }
 
+// One wakeup per helper per frame. The submitting thread owns the top band.
+bool SoftRenderer::StartBands(int workers)
+{
+    for (int i = 1; i < workers; ++i)
+    {
+        auto& h = Helpers[i-1];
+        if (h.Thread) continue;
+        h.Start = Platform::Semaphore_Create();
+        h.Done = Platform::Semaphore_Create();
+        if (h.Start && h.Done)
+            h.Thread = Platform::Thread_Create([this, i] {
+                PaletteBank = i;
+                auto& helper = Helpers[i-1];
+                for (;;)
+                {
+                    Platform::Semaphore_Wait(helper.Start);
+                    if (!BandWorkers) return;
+                    DrawBand(i);
+                    Platform::Semaphore_Post(helper.Done);
+                }
+            });
+        if (!h.Thread)
+        {
+            StopBands();
+            return false;
+        }
+    }
+    BandWorkers = workers;
+    return true;
+}
+
+void SoftRenderer::StopBands()
+{
+    BandWorkers = 0;
+    for (auto& h : Helpers)
+    {
+        if (h.Thread)
+        {
+            Platform::Semaphore_Post(h.Start);
+            Platform::Thread_Wait(h.Thread);
+            Platform::Thread_Free(h.Thread);
+        }
+        if (h.Start) Platform::Semaphore_Free(h.Start);
+        if (h.Done) Platform::Semaphore_Free(h.Done);
+        h = {};
+    }
+}
+
+void SoftRenderer::DrawBand(int index)
+{
+    const int height = VisibleLines / BandWorkers;
+    const int first = index * height;
+    const int end = first + height;
+    // Keep one polygon's interpolators hot. Each pixel still sees submission order.
+    for (int g = 0; g < BandGroups; ++g)
+    {
+        u64 mask = 0;
+        for (int b = first / BandHeight; b < end / BandHeight; ++b)
+            mask |= PolygonBands[b][g];
+        for (; mask; mask &= mask - 1)
+        {
+            const auto& source = PolygonList[g * 64 + __builtin_ctzll(mask)];
+            Polygon* p = source.PolyData;
+            RendererPolygon local = source;
+            if (p->YTop < first)
+            {
+                // Setup uses the same fixed-point increment as repeated Step().
+                SetupPolygonLeftEdge(&local, first);
+                SetupPolygonRightEdge(&local, first);
+            }
+            const int limit = std::min(end, std::max(p->YTop + 1, p->YBottom));
+            for (int y = std::max(first, p->YTop); y < limit; ++y)
+                RenderPolygonScanline(&local, y);
+        }
+    }
+}
+
 void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
 {
     UseDecodedTextures = DecodedTextureCacheEnabled.load(std::memory_order_relaxed);
     if (UseDecodedTextures) TextureCache.BeginFrame();
     else TextureCache.Clear();
     const int groups = PreparePolygons(polygons, npolys);
+    const int workers = RasterWorkers.load(std::memory_order_relaxed);
+    bool split = groups && (workers == 2 || workers == 4);
+    // The serial stencil carries state between lines, including across bands.
+    for (int i = 0; split && i < npolys; ++i)
+        if (polygons[i]->IsShadowMask || polygons[i]->IsShadow || polygons[i]->YTop < 0)
+            split = false;
+    if (split && StartBands(workers))
+    {
+        // Resolve once before sharing immutable texels, including cache misses.
+        if (UseDecodedTextures && (RenderDispCnt & 1))
+            for (int g = 0; g < groups; ++g)
+            {
+                u64 mask = 0;
+                for (const auto& band : PolygonBands) mask |= band[g];
+                for (; mask; mask &= mask - 1)
+                {
+                    auto& rp = PolygonList[g * 64 + __builtin_ctzll(mask)];
+                    auto* p = rp.PolyData;
+                    if ((p->TexParam >> 26) & 7)
+                    {
+                        rp.DecodedTexels = AcquireDecodedTexture(p->TexParam, p->TexPalette);
+                        rp.TextureResolved = true;
+                    }
+                }
+            }
+        BandGroups = groups;
+        for (int i = 0; i < workers - 1; ++i)
+            Platform::Semaphore_Post(Helpers[i].Start);
+        DrawBand(0);
+        PrevIsShadowMask = false;
+        // Edge marking reads the next row. Join before crossing each boundary.
+        const int height = VisibleLines / workers;
+        for (int y = 0; y < VisibleLines; ++y)
+        {
+            if (y + 1 < VisibleLines && (y + 1) % height == 0)
+                Platform::Semaphore_Wait(Helpers[(y + 1) / height - 1].Done);
+            ScanlineFinalPass(y);
+            if (threaded) PublishScanlines(y + 1);
+        }
+        return;
+    }
     RenderScanline(0, groups);
 
     for (s32 y = 1; y < VisibleLines; ++y)

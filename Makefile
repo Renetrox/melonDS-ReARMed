@@ -252,6 +252,8 @@ else ifeq ($(platform), rpi4_64)
 else ifeq ($(platform), odroidc4)
    EXT ?= so
    CPUFLAGS += -mcpu=cortex-a55 -mtune=cortex-a55
+   CXXFLAGS += $(CPUFLAGS)
+   CFLAGS += $(CPUFLAGS)
    HAVE_NEON = 1
    TARGET := $(TARGET_NAME)_libretro.$(EXT)
    fpic := -fPIC
@@ -537,7 +539,7 @@ endif
 
 all: $(TARGET)
 
-src/GPU.o src/GPU3D_Soft.o: src/GPU3D_Soft.h
+src/GPU.o src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_Soft.h
 src/GPU.o src/GPU2D_Soft.o src/GPU3D_Soft.o: src/NonStupidBitfield.h
 src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_RasterSIMD.h
 src/GPU.o src/GPU3D_Soft.o src/libretro/libretro.o: src/GPU3D_TextureCache.h

@@ -19,7 +19,7 @@
 #include "GPU.h"
 #include "GPU2D_Soft.h"
 #include "GPU3D_RasterSIMD.h"
-#include "GPU3D_TextureCache.h"
+#include "GPU3D_Soft.h"
 #include "SPU.h"
 #include "AudioProfile.h"
 #include "version.h"
@@ -507,6 +507,12 @@ static void check_variables(bool init)
    var = {"melonds_rearmed_experimental_simd_rasterizer", nullptr};
    GPU3D::RasterSIMD::Enabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
       var.value && !strcmp(var.value, "enabled"), std::memory_order_relaxed);
+
+   var = {"melonds_rearmed_raster_workers", nullptr};
+   int workers = 1;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      workers = !strcmp(var.value, "4") ? 4 : !strcmp(var.value, "2") ? 2 : 1;
+   GPU3D::RasterWorkers.store(workers, std::memory_order_relaxed);
 
    var = {"melonds_rearmed_decoded_texture_cache", nullptr};
    GPU3D::DecodedTextureCacheEnabled.store(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&

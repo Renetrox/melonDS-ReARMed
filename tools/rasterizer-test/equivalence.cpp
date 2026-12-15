@@ -148,6 +148,51 @@ struct RasterizerEquivalenceTest
         renderer.DeInit();
     }
 
+    static void CheckWorkers(SoftRenderer& reference, SoftRenderer& parallel)
+    {
+        Vertex vertices[4] {};
+        Polygon p {};
+        p.NumVertices = 4;
+        p.FacingView = true;
+        p.VBottom = 2;
+        p.YTop = 2;
+        p.YBottom = 192;
+        p.Attr = 0x031F8000;
+        const int xy[][2] = {{94,2}, {5,96}, {120,192}, {250,48}};
+        for (int i = 0; i < 4; ++i)
+        {
+            p.Vertices[i] = &vertices[i];
+            vertices[i].FinalPosition[0] = xy[i][0];
+            vertices[i].FinalPosition[1] = xy[i][1];
+            vertices[i].FinalColor[i%3] = 500;
+            p.FinalW[i] = 128 + i * 33;
+            p.FinalZ[i] = 0x500000 + i * 1234;
+        }
+        Polygon overlay = p;
+        overlay.Attr = 0x040F8000;
+        for (auto& z : overlay.FinalZ) z /= 2;
+        Polygon* scene[] = {&p, &overlay};
+        RenderClearAttr1 = 0;
+        RenderClearAttr2 = 0x7FFF;
+        for (int workers : {2, 4, 2, 4})
+        {
+            RenderDispCnt = 0xB8;
+            p.WBuffer = workers == 4;
+            reference.ClearBuffers();
+            parallel.ClearBuffers();
+            RasterWorkers = 1;
+            reference.RenderPolygons(false, scene, 2);
+            RasterWorkers = workers;
+            parallel.PublishedLines = 0;
+            parallel.RenderPolygons(true, scene, 2);
+            assert(parallel.BandWorkers == workers);
+            assert(parallel.PublishedLines == 192);
+            Compare(reference, parallel);
+        }
+        RasterWorkers = 1;
+        parallel.StopBands();
+    }
+
     static void Run()
     {
         // Compare deferred perspective setup with the original eager path.
@@ -203,6 +248,8 @@ struct RasterizerEquivalenceTest
         RenderFogColor = 0x001555A7;
         RenderFogOffset = 0x010000;
         RenderFogShift = 4;
+
+        CheckWorkers(*scalar, *simd);
 
         // Exercise all coverages and lower alphas, both fog modes, and
         // edge marking before blending. Include aligned and unaligned rows.
