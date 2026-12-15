@@ -102,6 +102,7 @@ static bool environment(unsigned command, void *data)
         if (!strcmp(v->key, "melonds_rearmed_jit_enable")) v->value = jit ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_jit_fast_memory")) v->value = fast_memory ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_touch_mode") || !strcmp(v->key, "melonds_touch_mode")) v->value = "disabled";
+        else if (!strcmp(v->key, "melonds_rearmed_raster_workers")) v->value = getenv("MELONDS_WORKERS") ? getenv("MELONDS_WORKERS") : "1";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_limit")) v->value = skip_limit();
@@ -142,10 +143,15 @@ static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size)
 }
 
 #ifdef AUDIO_BENCH
+#ifdef WALL_BENCH
+#define BENCH_CLOCK CLOCK_MONOTONIC
+#else
+#define BENCH_CLOCK CLOCK_PROCESS_CPUTIME_ID
+#endif
 static uint64_t cpu_ns(void)
 {
     struct timespec t;
-    assert(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) == 0);
+    assert(clock_gettime(BENCH_CLOCK, &t) == 0);
     return t.tv_sec * UINT64_C(1000000000) + t.tv_nsec;
 }
 static uint64_t elapsed, hashing;
@@ -246,6 +252,14 @@ static void make_rom(uint8_t *rom)
         arm9[19] = 0xea000004; // branch to capture subroutine at word 25
         if (capture == 2)
             arm9[33] = 0xea000033; // branch to late capture at word 86
+        // Exercise short captures and the source selector independently.
+        if (capture == 3) arm9[85] = 0x80100000; // composited A, 64 rows
+        if (capture == 4) arm9[85] = 0xa1100000; // B only, ignore raw A bit
+        if (capture == 5) arm9[85] = 0xc1200010; // raw A blended with B, 128 rows
+        if (capture == 6) {
+            arm9[85] = 0x80200000; // composited A without 3D
+            arm9[38] = 0xe1a00000; // leave BG0 in 2D mode
+        }
         arm9[24] = 0x8008;     // dim instead of brighten in this fixture
     }
 
@@ -413,7 +427,7 @@ int main(int argc, char **argv)
 #ifdef AUDIO_BENCH
                 elapsed += cpu_ns() - start;
                 if (frame_number + 1 == FRAMES)
-                    fprintf(stderr, "cpu_ns %llu\n", (unsigned long long)(elapsed - hashing));
+                    fprintf(stderr, BENCH_CLOCK == CLOCK_MONOTONIC ? "wall_ns %llu\n" : "cpu_ns %llu\n", (unsigned long long)(elapsed - hashing));
 #endif
                 printf("cycle %d frame %u %zu %016llx %016llx\n", cycle, frame_number,
                        audio_frames[frame_number], (unsigned long long)audio_hash[frame_number],
@@ -478,7 +492,8 @@ int main(int argc, char **argv)
     {
         assert(video_hash[i]);
         if (i) assert(audio_frames[i] && arm9_counter[i] && arm7_counter[i]);
-        if (i >= 3 && capture) assert(capture_pixel[i] & 0x8000);
+        if (i >= 3 && capture == 4) assert(capture_pixel[i] == 0);
+        else if (i >= 3 && capture) assert(capture_pixel[i] & 0x8000);
         if (i >= 3) assert(audio_hash[i]);
         printf("frame %u %u %u %u %zu %016llx %016llx\n", i, arm9_counter[i], arm7_counter[i], capture_pixel[i],
                audio_frames[i], (unsigned long long)audio_hash[i], (unsigned long long)video_hash[i]);

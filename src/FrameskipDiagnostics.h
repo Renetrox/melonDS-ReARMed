@@ -11,11 +11,14 @@ namespace FrameskipDiagnostics
 using Clock = std::chrono::steady_clock;
 
 inline std::atomic<bool> Enabled{false};
+inline std::atomic<unsigned> Parallel{0}, Serial{0};
+inline bool SavedRaster = false;
 inline unsigned Avoided2DLines = 0;
 inline unsigned Skipped3DFrames = 0;
 // Written only by the emulation thread. Count at most one refusal per retro_run.
 struct SkipStats
 {
+    unsigned requested = 0, effective = 0, bands = 0;
     unsigned blocked = 0, capture = 0, latch = 0, fifo = 0, dma = 0;
     unsigned missing = 0, sync = 0, lineWaits = 0, joins = 0, starts = 0;
     bool reported = false;

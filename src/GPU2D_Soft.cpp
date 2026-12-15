@@ -257,10 +257,14 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
 
     const bool accelerated = GPU3D::CurrentRenderer->Accelerated;
     const bool forceblank = line > 192 || (unit->Num && !unit->Enabled);
-    const bool needsCapture = !unit->Num &&
-        (unit->CaptureLatch || (line == 0 && (unit->CaptureCnt & (1u << 31))));
+    if (!unit->Num && line == 0 && (unit->CaptureCnt & (1u << 31)))
+        unit->CaptureLatch = true;
+    const bool capture = !unit->Num && GPU::CaptureWritesLine(line);
+    const bool sourceBOnly = ((unit->CaptureCnt >> 29) & 3) == 1;
+    const bool raw = (unit->CaptureCnt & (1u << 24)) != 0;
+    const bool composite = capture && !sourceBOnly && !raw;
 
-    if (GPU::SkipFrameDrawing && !accelerated && !needsCapture)
+    if (GPU::SkipFrameDrawing && !accelerated && !composite)
     {
         if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
             ++FrameskipDiagnostics::Avoided2DLines;
@@ -269,8 +273,13 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         if (!unit->Num)
         {
             timer.Pause();
-            GPU3D::DiscardLine(n3dline);
+            if (capture && !sourceBOnly)
+                _3DLine = GPU3D::GetLine(n3dline);
+            else
+                GPU3D::DiscardLine(n3dline);
             timer.Resume();
+            if (capture)
+                DoCapture(line, ((unit->CaptureCnt >> 20) & 3) ? 256 : 128);
         }
 
         if (!forceblank)
@@ -312,8 +321,6 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         GPU::MakeVRAMFlat_BOBJExtPalCoherent(objExtPalDirty);
     }
 
-    if (line == 0 && CurUnit->CaptureCnt & (1 << 31) && !forceblank)
-        CurUnit->CaptureLatch = true;
 
     if (CurUnit->Num == 0)
     {
@@ -321,7 +328,7 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         if (!accelerated)
         {
             // Capture can read raw pixels even with BG0 disabled or blanked.
-            if (CurUnit->CaptureLatch || GPU::Experimental3DFrameskip)
+            if (capture && raw && !sourceBOnly)
                 _3DLine = GPU3D::GetLine(n3dline);
         }
         else if (CurUnit->CaptureLatch && (((CurUnit->CaptureCnt >> 29) & 0x3) != 1))
@@ -350,6 +357,14 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
     // always render regular graphics
     DrawScanline_BGOBJ(line, n3dline, timer);
     CurUnit->UpdateMosaicCounters(line);
+
+    // A composited capture still needs BG/OBJ, but never the host display
+    // conversion or master brightness of an unpresented line.
+    if (GPU::SkipFrameDrawing && !accelerated)
+    {
+        DoCapture(line, ((unit->CaptureCnt >> 20) & 3) ? 256 : 128);
+        return;
+    }
 
     switch (dispmode)
     {
@@ -411,21 +426,8 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         break;
     }
 
-    // capture
-    if ((CurUnit->Num == 0) && CurUnit->CaptureLatch)
-    {
-        u32 capwidth, capheight;
-        switch ((CurUnit->CaptureCnt >> 20) & 0x3)
-        {
-        case 0: capwidth = 128; capheight = 128; break;
-        case 1: capwidth = 256; capheight = 64;  break;
-        case 2: capwidth = 256; capheight = 128; break;
-        case 3: capwidth = 256; capheight = 192; break;
-        }
-
-        if (line < capheight)
-            DoCapture(line, capwidth);
-    }
+    if (capture)
+        DoCapture(line, ((unit->CaptureCnt >> 20) & 3) ? 256 : 128);
 
     u32 masterBrightness = CurUnit->MasterBrightness;
 
@@ -516,12 +518,11 @@ void SoftRenderer::DoCapture(u32 line, u32 width)
 
     // TODO: handle 3D in GPU3D::CurrentRenderer->Accelerated mode!!
 
-    u32* srcA;
-    if (captureCnt & (1<<24))
-    {
+    u32* srcA = nullptr;
+    const bool usesA = ((captureCnt >> 29) & 3) != 1;
+    if (usesA && (captureCnt & (1<<24)))
         srcA = _3DLine;
-    }
-    else
+    else if (usesA)
     {
         srcA = BGOBJLine;
         if (GPU3D::CurrentRenderer->Accelerated)
@@ -909,7 +910,8 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line, int sourceLine, FrameskipDiagnos
 
     // Window, backdrop and sprite preparation do not depend on 3D pixels.
     if (!CurUnit->Num && !GPU3D::CurrentRenderer->Accelerated &&
-        !CurUnit->CaptureLatch && !GPU::Experimental3DFrameskip &&
+        !(GPU::CaptureWritesLine(line) && (CurUnit->CaptureCnt & (1u << 24)) &&
+          ((CurUnit->CaptureCnt >> 29) & 3) != 1) &&
         (CurUnit->DispCnt & 0x108) == 0x108)
     {
         timer.Pause();
@@ -1817,6 +1819,12 @@ void SoftRenderer::DrawSprites(u32 line, Unit* unit)
         CurUnit->OBJMosaicY = 0;
         CurUnit->OBJMosaicYCount = 0;
     }
+
+    // Sprites are prepared one line ahead. Line zero belongs to the next
+    // frame, and engine A may latch a capture before its next scanline.
+    if (line != 0 && GPU::SkipFrameDrawing && unit->Num &&
+        !GPU3D::CurrentRenderer->Accelerated)
+        return;
 
     if (CurUnit->Num == 0)
     {

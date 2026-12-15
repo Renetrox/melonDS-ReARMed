@@ -186,14 +186,14 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
    {
       "melonds_rearmed_frameskip_safe", "Safe Frameskip", NULL,
-      "Render complete frames when display capture or display FIFO use is detected at the beginning of the frame.",
+      "Protect capture and FIFO at frame start. Experimental 3D skipping checks each scanline instead.",
       NULL, "video",
       { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
       "enabled"
    },
    {
       "melonds_rearmed_experimental_3d_frameskip", "Experimental 3D Frameskip", NULL,
-      "Skip software 3D rasterization on discarded frames when display capture and FIFO use permit it.",
+      "Skip software 3D rasterization unless a capture needs current 3D pixels.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"

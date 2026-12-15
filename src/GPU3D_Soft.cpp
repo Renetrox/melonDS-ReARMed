@@ -1770,6 +1770,7 @@ void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
             split = false;
     if (split && StartBands(workers))
     {
+        if (FrameskipDiagnostics::Enabled.load()) ++FrameskipDiagnostics::Parallel;
         // Resolve once before sharing immutable texels, including cache misses.
         if (UseDecodedTextures && (RenderDispCnt & 1))
             for (int g = 0; g < groups; ++g)
@@ -1803,6 +1804,7 @@ void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
         }
         return;
     }
+    if (FrameskipDiagnostics::Enabled.load()) ++FrameskipDiagnostics::Serial;
     RenderScanline(0, groups);
 
     for (s32 y = 1; y < VisibleLines; ++y)
@@ -1854,8 +1856,10 @@ void SoftRenderer::VCount144()
     WaitForRender();
     if (!FrameDeferred) return;
 
-    if (DiscardedLines && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
+    FrameskipDiagnostics::SavedRaster = !FrameIdentical && (GPU::Skip3DFrame || GPU::SkipFrameDrawing);
+    if (FrameskipDiagnostics::SavedRaster && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
     {
+        FrameskipDiagnostics::Stats.bands += RasterWorkers.load(std::memory_order_relaxed);
         ++FrameskipDiagnostics::Skipped3DFrames;
         if (ReusedLines) ++FrameskipDiagnostics::Reused3DFrames;
     }
@@ -1916,7 +1920,6 @@ void SoftRenderer::RenderFrame()
     const bool early = GPU::Experimental3DFrameskip && GPU::PreferEarly3D &&
         RenderThreadRunning.load(std::memory_order_relaxed);
     FrameDeferred = GPU::Experimental3DFrameskip && !early;
-    DiscardedLines = false;
     ReusedLines = false;
     if (early && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
         ++FrameskipDiagnostics::Early3DFrames;
@@ -1988,18 +1991,8 @@ void SoftRenderer::DiscardLine(int line)
 {
     // No consumer reads this line. A later capture still waits in GetLine,
     // and VCount144 joins the worker before its inputs can change.
-    if (!FrameDeferred) return;
-    if (GPU::Experimental3DFrameskip)
-    {
-        const auto block = GPU::FrameSkipBlock();
-        if (block == GPU::SkipBlock::None)
-        {
-            DiscardedLines = true;
-            return;
-        }
-        FrameskipDiagnostics::RecordBlock(block);
-    }
-    ResolveDeferredFrame();
+    // A later GetLine can still resolve the unchanged line-215 snapshot.
+    (void)line;
 }
 
 u32* SoftRenderer::GetLine(int line)
@@ -2010,7 +2003,7 @@ u32* SoftRenderer::GetLine(int line)
         const auto block = GPU::FrameSkipBlock();
         if (GPU::Skip3DFrame && LastRasterAvailable && block == GPU::SkipBlock::None)
         {
-            DiscardedLines = ReusedLines = true;
+            ReusedLines = true;
             return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
         }
         FrameskipDiagnostics::RecordBlock(block);

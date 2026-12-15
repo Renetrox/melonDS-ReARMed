@@ -1012,8 +1012,26 @@ bool Experimental3DFrameskip = false;
 bool Skip3DFrame = false;
 bool PreferEarly3D = false;
 
+bool CaptureWritesLine(u32 line)
+{
+    static constexpr unsigned heights[] = {128, 64, 128, 192};
+    const u32 cnt = GPU2D_A.CaptureCnt;
+    return GPU2D_A.CaptureLatch && line < heights[(cnt >> 20) & 3] &&
+        (VRAMMap_LCDC & (1u << ((cnt >> 16) & 3)));
+}
+
 SkipBlock FrameSkipBlock()
 {
+    // Only actual consumers of current 3D pixels constrain deferred rendering.
+    // FIFO sampling and DMA still run on their normal scanline schedule.
+    if (Experimental3DFrameskip)
+    {
+        const u32 cnt = GPU2D_A.CaptureCnt;
+        if (!CaptureWritesLine(VCount) || ((cnt >> 29) & 3) == 1)
+            return SkipBlock::None;
+        if (cnt & (1u << 24)) return SkipBlock::Capture;
+        return (GPU2D_A.DispCnt & 0x188) == 0x108 ? SkipBlock::Latch : SkipBlock::None;
+    }
     if (GPU2D_A.CaptureCnt & (1u << 31)) return SkipBlock::Capture;
     if (GPU2D_A.CaptureLatch) return SkipBlock::Latch;
     if (GPU2D_A.UsesFIFO()) return SkipBlock::FIFO;
