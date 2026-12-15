@@ -841,11 +841,7 @@ static void check_variables(bool init)
 static void audio_callback(void)
 {
    static int16_t buffer[0x1000];
-   u32 size = SPU::GetOutputSize();
-   if(size > sizeof(buffer) / (2 * sizeof(int16_t)))
-      size = sizeof(buffer) / (2 * sizeof(int16_t));
-
-   SPU::ReadOutput(buffer, size);
+   const int size = SPU::ReadOutput(buffer, sizeof(buffer) / (2 * sizeof(buffer[0])));
    audio_cb(buffer, size);
 }
 

@@ -931,30 +931,22 @@ void Sync(bool wait)
 
 int ReadOutput(s16* data, int samples)
 {
+    if (samples <= 0) return 0;
+
     Platform::Mutex_Lock(AudioLock);
-    if (OutputFrontBufferReadPosition == OutputFrontBufferWritePosition)
-    {
-        Platform::Mutex_Unlock(AudioLock);
-        return 0;
-    }
-
-    for (int i = 0; i < samples; i++)
-    {
-        *data++ = OutputFrontBuffer[OutputFrontBufferReadPosition];
-        *data++ = OutputFrontBuffer[OutputFrontBufferReadPosition + 1];
-
-        OutputFrontBufferReadPosition += 2;
-        OutputFrontBufferReadPosition &= ((2*OutputBufferSize)-1);
-
-        if (OutputFrontBufferWritePosition == OutputFrontBufferReadPosition)
-        {
-            Platform::Mutex_Unlock(AudioLock);
-            return i+1;
-        }
-    }
-
+    // Positions count individual channel values, samples counts stereo pairs.
+    constexpr u32 capacity = 2 * OutputBufferSize;
+    const u32 start = OutputFrontBufferReadPosition;
+    const u32 available = (OutputFrontBufferWritePosition - start) & (capacity - 1);
+    const u32 count = (u32)samples < available / 2 ? 2u * samples : available;
+    const u32 first = count < capacity - start ? count : capacity - start;
+    if (first)
+        memcpy(data, OutputFrontBuffer + start, first * sizeof(s16));
+    if (count > first)
+        memcpy(data + first, OutputFrontBuffer, (count - first) * sizeof(s16));
+    OutputFrontBufferReadPosition = (start + count) & (capacity - 1);
     Platform::Mutex_Unlock(AudioLock);
-    return samples;
+    return count / 2;
 }
 
 
