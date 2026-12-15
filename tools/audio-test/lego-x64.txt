@@ -1,0 +1,78 @@
+1 base plain
+cpu_ns 7360753492
+2 opt plain
+cpu_ns 7323544837
+3 opt plain
+cpu_ns 7371283631
+4 base plain
+cpu_ns 7340112152
+5 base plain
+cpu_ns 7380401267
+6 opt plain
+cpu_ns 7290052479
+7 opt 0
+cpu_ns 7364237821
+audio_ns spu 220043790 calls 130748 sampled 4217 raw_ns 10394906 clock_ns 782.04
+audio_ns transfer 1110093 calls 239 sampled 239 raw_ns 1297000 clock_ns 782.04
+audio_ns read 833915 calls 240 sampled 240 raw_ns 1021604 clock_ns 782.04
+8 base 0
+cpu_ns 7304325806
+audio_ns spu 242335164 calls 130748 sampled 4217 raw_ns 11141534 clock_ns 788.60
+audio_ns transfer 1215638 calls 239 sampled 239 raw_ns 1404113 clock_ns 788.60
+audio_ns read 889892 calls 240 sampled 240 raw_ns 1079156 clock_ns 788.60
+9 base 1
+cpu_ns 7349876161
+audio_ns channels 212166058 calls 130748 sampled 4217 raw_ns 10107397 clock_ns 774.11
+audio_ns transfer 1061086 calls 239 sampled 239 raw_ns 1246099 clock_ns 774.11
+audio_ns read 816851 calls 240 sampled 240 raw_ns 1002638 clock_ns 774.11
+10 opt 1
+cpu_ns 7307015928
+audio_ns channels 223904994 calls 130748 sampled 4217 raw_ns 10496110 clock_ns 776.51
+audio_ns transfer 1135028 calls 239 sampled 239 raw_ns 1320613 clock_ns 776.51
+audio_ns read 839237 calls 240 sampled 240 raw_ns 1025599 clock_ns 776.51
+11 opt 2
+cpu_ns 7390470563
+audio_ns decode 85582203 calls 44070 sampled 1421 raw_ns 3858014 clock_ns 773.04
+audio_ns transfer 1225609 calls 239 sampled 239 raw_ns 1410365 clock_ns 773.04
+audio_ns read 886287 calls 240 sampled 240 raw_ns 1071816 clock_ns 773.04
+12 base 2
+cpu_ns 7288261951
+audio_ns decode 83640730 calls 44070 sampled 1421 raw_ns 3800447 clock_ns 776.58
+audio_ns transfer 1191501 calls 239 sampled 239 raw_ns 1377104 clock_ns 776.58
+audio_ns read 857557 calls 240 sampled 240 raw_ns 1043937 clock_ns 776.58
+13 base 0
+cpu_ns 7423289963
+audio_ns spu 234906905 calls 130748 sampled 4217 raw_ns 10814443 clock_ns 767.85
+audio_ns transfer 1054799 calls 239 sampled 239 raw_ns 1238315 clock_ns 767.85
+audio_ns read 859636 calls 240 sampled 240 raw_ns 1043920 clock_ns 767.85
+14 opt 0
+cpu_ns 7164889853
+audio_ns spu 240441913 calls 130748 sampled 4217 raw_ns 11055768 clock_ns 782.74
+audio_ns transfer 1133081 calls 239 sampled 239 raw_ns 1320156 clock_ns 782.74
+audio_ns read 873088 calls 240 sampled 240 raw_ns 1060946 clock_ns 782.74
+15 opt 0
+cpu_ns 7218885223
+audio_ns spu 222248845 calls 130748 sampled 4217 raw_ns 10473923 clock_ns 783.91
+audio_ns transfer 1116693 calls 239 sampled 239 raw_ns 1304048 clock_ns 783.91
+audio_ns read 935943 calls 240 sampled 240 raw_ns 1124082 clock_ns 783.91
+16 base 0
+cpu_ns 7242486826
+audio_ns spu 233848742 calls 130748 sampled 4217 raw_ns 10811738 clock_ns 775.30
+audio_ns transfer 1097423 calls 239 sampled 239 raw_ns 1282720 clock_ns 775.30
+audio_ns read 827152 calls 240 sampled 240 raw_ns 1013224 clock_ns 775.30
+base
+cpu         7360.753 ms 100.0000% [7340.112, 7380.401] n=3
+spu          234.907 ms  3.1913% [233.849, 242.335] n=3
+transfer       1.097 ms  0.0149% [1.055, 1.216] n=5
+read           0.858 ms  0.0117% [0.817, 0.890] n=5
+audio        236.821 ms  3.2174% [235.773, 244.441] n=3
+channels     212.166 ms  2.8824% [212.166, 212.166] n=1
+decode        83.641 ms  1.1363% [83.641, 83.641] n=1
+opt
+cpu         7323.545 ms 100.0000% [7290.052, 7371.284] n=3
+spu          222.249 ms  3.0347% [220.044, 240.442] n=3
+transfer       1.133 ms  0.0155% [1.110, 1.226] n=5
+read           0.873 ms  0.0119% [0.834, 0.936] n=5
+audio        224.301 ms  3.0627% [221.988, 242.448] n=3
+channels     223.905 ms  3.0573% [223.905, 223.905] n=1
+decode        85.582 ms  1.1686% [85.582, 85.582] n=1

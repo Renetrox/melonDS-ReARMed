@@ -23,6 +23,7 @@
 #include "NDS.h"
 #include "DSi.h"
 #include "SPU.h"
+#include "AudioProfile.h"
 
 
 // SPU TODO
@@ -507,6 +508,7 @@ s32 Channel::Run()
             PrevSample[0] = CurSample;
         }
 
+        AUDIO_TIMER(Decode);
         switch (type)
         {
         case 0: NextSample_PCM8(); break;
@@ -692,11 +694,13 @@ void CaptureUnit::Run(s32 sample)
 
 void Mix(u32 dummy)
 {
+    AUDIO_TIMER(Spu);
     s32 left = 0, right = 0;
     s32 leftoutput = 0, rightoutput = 0;
 
     if (Cnt & (1<<15))
     {
+        AUDIO_TIMER(Channels);
         s32 ch0 = Channels[0]->DoRun();
         s32 ch1 = Channels[1]->DoRun();
         s32 ch2 = Channels[2]->DoRun();
@@ -717,6 +721,7 @@ void Mix(u32 dummy)
             chan->PanOutput(channel, left, right);
         }
 
+        AUDIO_STOP(Channels);
         // sound capture
         // TODO: other sound capture sources, along with their bugs
 
@@ -834,6 +839,7 @@ void Mix(u32 dummy)
 
 void TransferOutput()
 {
+    AUDIO_TIMER(Transfer);
     Platform::Mutex_Lock(AudioLock);
     for (u32 i = 0; i < OutputBackbufferWritePosition; i += 2)
     {

@@ -17,6 +17,7 @@ static const char *directory;
 static bool threaded, neon, safe, experiment, diagnostics, simd, lifecycle, jit, fast_memory;
 static unsigned capture;
 static unsigned frame_number, options_seen;
+static unsigned rtc_offset;
 static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
 static size_t audio_frames[FRAMES];
 static uint32_t arm9_counter[FRAMES], arm7_counter[FRAMES], capture_pixel[FRAMES];
@@ -26,7 +27,7 @@ static uint32_t arm9_counter[FRAMES], arm7_counter[FRAMES], capture_pixel[FRAMES
 // Keep steady_clock untouched, including the renderer wait measurements.
 time_t time(time_t *out)
 {
-    time_t now = (time_t)MELONDS_TEST_EPOCH + frame_number / 60;
+    time_t now = (time_t)MELONDS_TEST_EPOCH + (rtc_offset + frame_number) / 60;
     if (out) *out = now;
     return now;
 }
@@ -140,17 +141,39 @@ static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size)
     return hash;
 }
 
+#ifdef AUDIO_BENCH
+static uint64_t cpu_ns(void)
+{
+    struct timespec t;
+    assert(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) == 0);
+    return t.tv_sec * UINT64_C(1000000000) + t.tv_nsec;
+}
+static uint64_t elapsed, hashing;
+#endif
+
 static void video(const void *pixels, unsigned width, unsigned height, size_t pitch)
 {
     if (lifecycle && !pixels) return;
     assert(pixels && width == 256 && height == 384);
+#ifdef AUDIO_BENCH
+    uint64_t start = cpu_ns();
+#endif
     video_hash[frame_number] = hash_bytes(0, pixels, pitch * height);
+#ifdef AUDIO_BENCH
+    hashing += cpu_ns() - start;
+#endif
 }
 
 static size_t audio(const int16_t *samples, size_t count)
 {
     audio_frames[frame_number] += count;
+#ifdef AUDIO_BENCH
+    uint64_t start = cpu_ns();
+#endif
     audio_hash[frame_number] = hash_bytes(audio_hash[frame_number], samples, count * 2 * sizeof(*samples));
+#ifdef AUDIO_BENCH
+    hashing += cpu_ns() - start;
+#endif
     return count;
 }
 
@@ -347,12 +370,51 @@ int main(int argc, char **argv)
                 free(transient);
                 reset();
             }
+#ifdef AUDIO_BENCH
+            const char *state_path = getenv("AUDIO_STATE");
+            assert(state_path);
+            if (getenv("AUDIO_PREPARE"))
+            {
+                // Warm up once, keeping callback indices inside their arrays.
+                for (rtc_offset = 0; rtc_offset < 1350; ++rtc_offset) run();
+                size_t bytes = serialize_size();
+                void *state = malloc(bytes);
+                assert(bytes && state && serialize(state, bytes));
+                FILE *save = fopen(state_path, "wb");
+                assert(save && fwrite(state, 1, bytes, save) == bytes);
+                fclose(save);
+                free(state);
+                unload_game();
+                deinit();
+                return 0;
+            }
+            FILE *save = fopen(state_path, "rb");
+            assert(save && !fseek(save, 0, SEEK_END));
+            long bytes = ftell(save);
+            assert(bytes > 0);
+            rewind(save);
+            void *state = malloc(bytes);
+            assert(state && fread(state, 1, bytes, save) == (size_t)bytes);
+            fclose(save);
+            rtc_offset = 1350;
+            assert(unserialize(state, bytes));
+            free(state);
+            hashing = elapsed = 0;
+#endif
             for (frame_number = 0; frame_number < FRAMES; ++frame_number)
             {
                 audio_frames[frame_number] = 0;
                 audio_hash[frame_number] = 0;
                 video_hash[frame_number] = 0;
+#ifdef AUDIO_BENCH
+                uint64_t start = cpu_ns();
+#endif
                 run();
+#ifdef AUDIO_BENCH
+                elapsed += cpu_ns() - start;
+                if (frame_number + 1 == FRAMES)
+                    fprintf(stderr, "cpu_ns %llu\n", (unsigned long long)(elapsed - hashing));
+#endif
                 printf("cycle %d frame %u %zu %016llx %016llx\n", cycle, frame_number,
                        audio_frames[frame_number], (unsigned long long)audio_hash[frame_number],
                        (unsigned long long)video_hash[frame_number]);

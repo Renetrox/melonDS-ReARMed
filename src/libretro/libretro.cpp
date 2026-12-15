@@ -21,6 +21,7 @@
 #include "GPU3D_RasterSIMD.h"
 #include "GPU3D_TextureCache.h"
 #include "SPU.h"
+#include "AudioProfile.h"
 #include "version.h"
 #include "frontend/FrontendUtil.h"
 #include "frontend/mic_blow.h"
@@ -209,6 +210,9 @@ void retro_init(void)
 
 void retro_deinit(void)
 {
+#ifdef MELONDS_AUDIO_PROFILE
+   AudioProfile::report();
+#endif
    free(screen_layout_data.buffer_ptr);
    screen_layout_data.buffer_ptr = nullptr;
    libretro_supports_bitmasks = false;
@@ -841,7 +845,9 @@ static void check_variables(bool init)
 static void audio_callback(void)
 {
    static int16_t buffer[0x1000];
+   AUDIO_TIMER(Read);
    const int size = SPU::ReadOutput(buffer, sizeof(buffer) / (2 * sizeof(buffer[0])));
+   AUDIO_STOP(Read);
    audio_cb(buffer, size);
 }
 
