@@ -95,6 +95,7 @@ static bool frameskip_safe = true;
 static unsigned skipped_frames = 0;
 static bool recoverFull = false, recover3D = false;
 static bool frameskip_has_frame = false;
+static FixedFrameskip fixed_cadence;
 static FrameskipCadence adaptive_cadence;
 static double presentedMs, skippedMs;
 static bool cachedPresentation;
@@ -187,6 +188,7 @@ static void reset_frameskip()
    skipped_frames = 0;
    recoverFull = recover3D = false;
    frameskip_has_frame = false;
+   fixed_cadence.Reset();
    adaptive_cadence.Reset();
    presentedMs = skippedMs = 0;
    cachedPresentation = false;
@@ -1004,8 +1006,9 @@ void retro_run(void)
       const bool want3d = software && frameskip_has_frame &&
          independent_3d_mode != FrameskipMode::Disabled && skipped_3d_frames < independent_3d_limit &&
          (independent_3d_mode == FrameskipMode::Fixed || (!recover3D && adaptive_cadence.ShouldSkip()));
-      const bool wantFull = software && frameskip_has_frame && skipped_frames < frameskip_limit &&
-         (frameskip_mode == FrameskipMode::Fixed ||
+      const bool fixed = software && frameskip_mode == FrameskipMode::Fixed;
+      const bool wantFull = software && frameskip_has_frame &&
+         (fixed ? fixed_cadence.ShouldSkip() : skipped_frames < frameskip_limit &&
           (frameskip_mode == FrameskipMode::Adaptive && !recoverFull && adaptive_cadence.ShouldSkip()));
       const auto block = (wantFull && frameskip_safe && !GPU::Experimental3DFrameskip)
          ? GPU::FrameSkipBlock() : GPU::SkipBlock::None;
@@ -1025,7 +1028,10 @@ void retro_run(void)
 
       GPU::SkipFrameDrawing = skip;
       GPU::Skip3DFrame = skip3d;
-      const bool nextFullMaySkip = frameskip_mode != FrameskipMode::Disabled &&
+      if (fixed) fixed_cadence.Advance(frameskip_limit);
+      else fixed_cadence.Reset();
+      const bool nextFullMaySkip = fixed ? fixed_cadence.ShouldSkip() :
+         frameskip_mode != FrameskipMode::Disabled &&
          (skip ? skipped_frames + 1 : 0) < frameskip_limit;
       const bool next3DMaySkip = independent_3d_mode != FrameskipMode::Disabled &&
          (skip3d ? skipped_3d_frames + 1 : 0) < independent_3d_limit;

@@ -2,6 +2,17 @@
 #include "../../src/FrameskipCadence.h"
 int main()
 {
+    FixedFrameskip fixed;
+    for (unsigned limit = 0; limit <= 5; ++limit) {
+        fixed.Reset();
+        for (unsigned frame = 0; frame < 120; ++frame) {
+            assert(fixed.ShouldSkip() == (frame % (limit + 1) != 0));
+            fixed.Advance(limit);
+        }
+    }
+    fixed.Advance(2);
+    fixed.Reset();
+    assert(!fixed.ShouldSkip());
     FrameskipCadence c;
     const double b = FrameskipCadence::BudgetMs;
     assert(!c.ShouldSkip());
