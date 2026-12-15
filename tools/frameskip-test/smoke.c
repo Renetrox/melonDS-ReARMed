@@ -21,6 +21,23 @@ static uint64_t video_hash[FRAMES], audio_hash[FRAMES];
 static size_t audio_frames[FRAMES];
 static uint32_t arm9_counter[FRAMES], arm7_counter[FRAMES], capture_pixel[FRAMES];
 
+#ifdef MELONDS_TEST_EPOCH
+// Export with -rdynamic to give dlopen'ed cores the same RTC and RNG seed.
+// Keep steady_clock untouched, including the renderer wait measurements.
+time_t time(time_t *out)
+{
+    time_t now = (time_t)MELONDS_TEST_EPOCH + frame_number / 60;
+    if (out) *out = now;
+    return now;
+}
+#endif
+
+static const char *skip_limit(void)
+{
+    const char *limit = getenv("MELONDS_TEST_LIMIT");
+    return limit ? limit : "2";
+}
+
 static bool environment(unsigned command, void *data)
 {
     switch (command)
@@ -73,7 +90,7 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_jit_fast_memory") && fast_memory) v->value = "enabled";
         else if (!strcmp(v->key, "melonds_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = "2";
+        else if (!strcmp(v->key, "melonds_frameskip_limit")) v->value = skip_limit();
         else if (!strcmp(v->key, "melonds_boot_directly")) v->value = "enabled";
         else if (!strcmp(v->key, "melonds_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
@@ -86,8 +103,9 @@ static bool environment(unsigned command, void *data)
         else if (!strcmp(v->key, "melonds_rearmed_touch_mode") || !strcmp(v->key, "melonds_touch_mode")) v->value = "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip")) v->value = mode;
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_safe")) v->value = safe ? "enabled" : "disabled";
-        else if (!strcmp(v->key, "melonds_rearmed_frameskip_limit")) v->value = "2";
+        else if (!strcmp(v->key, "melonds_rearmed_frameskip_limit")) v->value = skip_limit();
         else if (!strcmp(v->key, "melonds_rearmed_boot_directly")) v->value = "enabled";
+        else if (!strcmp(v->key, "melonds_rearmed_decoded_texture_cache") && getenv("MELONDS_TEST_CACHE")) v->value = "enabled";
         else if (!strcmp(v->key, "melonds_rearmed_threaded_renderer")) v->value = threaded ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_experimental_3d_frameskip")) v->value = experiment ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_frameskip_diagnostics")) v->value = diagnostics ? "enabled" : "disabled";
@@ -96,7 +114,7 @@ static bool environment(unsigned command, void *data)
             const char *independent = getenv("MELONDS_TEST_3D_MODE");
             v->value = independent ? independent : "disabled";
         }
-        else if (!strcmp(v->key, "melonds_rearmed_3d_frameskip_limit")) v->value = "2";
+        else if (!strcmp(v->key, "melonds_rearmed_3d_frameskip_limit")) v->value = skip_limit();
         else if (!strcmp(v->key, "melonds_rearmed_experimental_simd_rasterizer")) v->value = simd ? "enabled" : "disabled";
         else if (!strcmp(v->key, "melonds_rearmed_experimental_neon")) v->value = neon ? "enabled" : "disabled";
 

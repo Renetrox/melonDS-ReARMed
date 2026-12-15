@@ -318,8 +318,12 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
     if (CurUnit->Num == 0)
     {
         timer.Pause();
-        if (!GPU3D::CurrentRenderer->Accelerated)
-            _3DLine = GPU3D::GetLine(n3dline);
+        if (!accelerated)
+        {
+            // Capture can read raw pixels even with BG0 disabled or blanked.
+            if (CurUnit->CaptureLatch || GPU::Experimental3DFrameskip)
+                _3DLine = GPU3D::GetLine(n3dline);
+        }
         else if (CurUnit->CaptureLatch && (((CurUnit->CaptureCnt >> 29) & 0x3) != 1))
         {
             _3DLine = GPU3D::GetLine(n3dline);
@@ -344,7 +348,7 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
     dispmode &= (CurUnit->Num ? 0x1 : 0x3);
 
     // always render regular graphics
-    DrawScanline_BGOBJ(line);
+    DrawScanline_BGOBJ(line, n3dline, timer);
     CurUnit->UpdateMosaicCounters(line);
 
     switch (dispmode)
@@ -868,7 +872,7 @@ void SoftRenderer::DrawScanlineBGMode7(u32 line)
     }
 }
 
-void SoftRenderer::DrawScanline_BGOBJ(u32 line)
+void SoftRenderer::DrawScanline_BGOBJ(u32 line, int sourceLine, FrameskipDiagnostics::RenderTimer& timer)
 {
     // forced blank disables BG/OBJ compositing
     if (CurUnit->DispCnt & (1<<7))
@@ -902,6 +906,16 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
 
     ApplySpriteMosaicX();
     CurBGXMosaicTable = MosaicTable[CurUnit->BGMosaicSize[0]];
+
+    // Window, backdrop and sprite preparation do not depend on 3D pixels.
+    if (!CurUnit->Num && !GPU3D::CurrentRenderer->Accelerated &&
+        !CurUnit->CaptureLatch && !GPU::Experimental3DFrameskip &&
+        (CurUnit->DispCnt & 0x108) == 0x108)
+    {
+        timer.Pause();
+        _3DLine = GPU3D::GetLine(sourceLine);
+        timer.Resume();
+    }
 
     switch (CurUnit->DispCnt & 0x7)
     {

@@ -3,6 +3,7 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <thread>
 
 #include "GPU.h"
 #include "GPU3D_Soft.h"
@@ -124,6 +125,29 @@ struct RasterizerEquivalenceTest
         renderer.TextureCache.Clear();
     }
 
+    static void CheckPublication(SoftRenderer& renderer)
+    {
+        renderer.Init();
+        renderer.RenderPending = true;
+        // A capture after discarded lines must wake only at its requested prefix.
+        std::thread producer([&] {
+            while (renderer.PublishedLines.load() < SoftRenderer::RequestUnit)
+                std::this_thread::yield();
+            for (int count = 1; count < 144; ++count)
+            {
+                renderer.PublishScanlines(count);
+                assert(renderer.PublishedLines.load() == 144 * SoftRenderer::RequestUnit);
+            }
+            renderer.PublishScanlines(144);
+        });
+        renderer.GetLine(143);
+        producer.join();
+        assert(renderer.PublishedLines.load() == 144);
+        renderer.GetLine(0);
+        renderer.RenderPending = false;
+        renderer.DeInit();
+    }
+
     static void Run()
     {
         // Compare deferred perspective setup with the original eager path.
@@ -147,6 +171,7 @@ struct RasterizerEquivalenceTest
 
         auto scalar = std::make_unique<SoftRenderer>();
         auto simd = std::make_unique<SoftRenderer>();
+        CheckPublication(*scalar);
         CheckPolygonBands(*scalar);
         CheckCompressedPalettes(*scalar);
         CheckDecodedTextures(*scalar);

@@ -20,9 +20,7 @@
 #include "GPU3D_Soft.h"
 #include "GPU3D_RasterSIMD.h"
 
-#ifdef RASTERIZER_VERIFY
 #include <cstdlib>
-#endif
 
 #include <algorithm>
 #include <stdio.h>
@@ -30,6 +28,7 @@
 #include "NDS.h"
 #include "GPU.h"
 #include "Config.h"
+#undef fprintf
 
 
 // Keep stable symbols for external sampling, with no timers in the pixel loop.
@@ -1702,8 +1701,19 @@ void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
 
 void SoftRenderer::PublishScanlines(int count)
 {
-    const int previous = PublishedLines.exchange(count, std::memory_order_release);
-    if (previous & WaitingForScanline)
+    if (TraceLines)
+        FinishedNs[count-1] = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            FrameskipDiagnostics::Clock::now().time_since_epoch()).count();
+
+    // One consumer. While it sleeps on a later line, group the entire
+    // intervening prefix. A racing request must survive the exchange.
+    int state = PublishedLines.load(std::memory_order_relaxed);
+    do
+    {
+        if (state / RequestUnit > count) return;
+    } while (!PublishedLines.compare_exchange_weak(state, count, std::memory_order_release,
+                                                    std::memory_order_relaxed));
+    if (state >= RequestUnit)
         Platform::Semaphore_Post(Sema_ScanlineCount);
 }
 
@@ -1811,7 +1821,9 @@ void SoftRenderer::StartRasterization()
     FrameskipDiagnostics::RenderTimer timer(FrameskipDiagnostics::Render3DNs);
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
-        Platform::Semaphore_Reset(Sema_ScanlineCount);
+        static const bool trace = std::getenv("MELONDS_TRACE_LINES") != nullptr;
+        TraceLines = trace && FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed);
+        // Every registered request consumes exactly one post before returning.
         PublishedLines.store(0, std::memory_order_relaxed);
         RenderPending = true;
         Platform::Semaphore_Post(Sema_RenderStart);
@@ -1887,20 +1899,37 @@ u32* SoftRenderer::GetLine(int line)
     // to the requested line before exposing the pixels to the 2D renderer.
     if (RenderPending && line < VisibleLines)
     {
-        // A single consumer sets the wait bit only when pixels are not ready.
-        // The producer clears it with a release exchange before posting.
-        for (;;)
+        int ready = PublishedLines.load(std::memory_order_acquire);
+        if (ready <= line)
         {
-            int ready = PublishedLines.load(std::memory_order_acquire);
-            if ((ready & ~WaitingForScanline) > line)
-                break;
-            if (PublishedLines.compare_exchange_weak(ready, ready | WaitingForScanline,
-                                                     std::memory_order_relaxed))
+            FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+            auto now = []() -> long long {
+                return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    FrameskipDiagnostics::Clock::now().time_since_epoch()).count();
+            };
+            const auto start = TraceLines ? now() : 0;
+            bool slept = false;
+            for (int i = 0; i < 32 && ready <= line; ++i)
+                ready = PublishedLines.load(std::memory_order_acquire);
+            while (ready <= line)
             {
-                FrameskipDiagnostics::RenderTimer wait(FrameskipDiagnostics::Wait3DNs);
+                if (!PublishedLines.compare_exchange_weak(ready, ready + (line+1)*RequestUnit,
+                        std::memory_order_acq_rel, std::memory_order_acquire))
+                    continue;
                 if (FrameskipDiagnostics::Enabled.load(std::memory_order_relaxed))
                     ++FrameskipDiagnostics::Stats.lineWaits;
                 Platform::Semaphore_Wait(Sema_ScanlineCount);
+                slept = true;
+                ready = PublishedLines.load(std::memory_order_acquire);
+            }
+            if (TraceLines)
+            {
+                const auto end = now();
+                wait.Pause();
+                const auto data = std::max(0LL, FinishedNs[line] - start);
+                fprintf(stderr, "line_wait y=%d semaphore=%d data_ns=%lld sync_ns=%lld total_ns=%lld\n",
+                        line, int(slept), data, end-start-data, end-start);
+                wait.Resume();
             }
         }
     }

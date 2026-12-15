@@ -559,7 +559,10 @@ private:
     bool RenderPending = false;
     // Ready-line count and consumer wait flag share one atomic so a publish
     // cannot race past the consumer's decision to sleep.
-    static constexpr int WaitingForScanline = 256;
+    // Low byte is the completed prefix, upper byte the requested count.
+    static constexpr int RequestUnit = 256;
+    bool TraceLines = false;
+    long long FinishedNs[VisibleLines];
     std::atomic<int> PublishedLines{0};
     Platform::Semaphore* Sema_RenderStart;
     Platform::Semaphore* Sema_RenderDone;

@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GPU2D.h"
+#include "FrameskipDiagnostics.h"
 
 namespace GPU2D
 {
@@ -60,7 +61,7 @@ private:
     template<u32 bgmode> void DrawScanlineBGMode(u32 line);
     void DrawScanlineBGMode6(u32 line);
     void DrawScanlineBGMode7(u32 line);
-    void DrawScanline_BGOBJ(u32 line);
+    void DrawScanline_BGOBJ(u32 line, int sourceLine, FrameskipDiagnostics::RenderTimer& timer);
     void AdvanceBGMosaic();
     void AdvanceAffineBG(unsigned index);
 
