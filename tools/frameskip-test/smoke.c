@@ -256,7 +256,15 @@ static void make_rom(uint8_t *rom)
         0xe1a00000, 0x04000350, 0x001f0000, 0x81300000,
         // Wait until VCount 0 before arming a 3D-only display capture.
         0xe1d040b6, 0xe3540000, 0x1afffffc, 0xe5861000, 0xeaffffae,
+        // Word 91. Optional alternate-screen fixture: update the backdrop
+        // and change POWCNT1 bit 15 at each VBlank, keeping both engines on.
+        0xe1a0900e, 0xebffffec, // save caller LR; call original color update (word 74)
+        0xe59f6010, 0xe59f1010, 0xe3130001,
+        0x13811902, 0xe1c610b0, 0xe12fff19, // return via saved r9
+        0x04000304, 0x0000020f,
     };
+    if (getenv("MELONDS_TEST_PHASE_SWAP"))
+        arm9[17] = 0xeb000048; // BL from word 17 to word 91
     if (capture)
     {
         arm9[19] = 0xea000004; // branch to capture subroutine at word 25
