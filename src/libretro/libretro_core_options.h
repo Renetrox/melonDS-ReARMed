@@ -86,7 +86,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_console_mode",
       "Console Mode",
       NULL,
-      NULL,
+      "Choose the emulated Nintendo DS or DSi hardware. DSi mode requires suitable BIOS and firmware files. Restart content after changing console type.",
       NULL,
       "system",
       {
@@ -100,7 +100,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_boot_directly",
       "Boot Game Directly",
       NULL,
-      "Choose if the core should boot the game directly or if it should boot to the DS menu instead (BIOS and firmware files required).",
+      "Boot straight into the game. Disable to start through the console firmware menu (requires suitable BIOS and firmware). Restart content after changing.",
       NULL,
       "system",
       {
@@ -114,7 +114,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_use_fw_settings",
       "Use Firmware Settings",
       NULL,
-      "Use language and username from the DS firmware. When disabled or if firmware file was not found, the username will be provided by the Libretro frontend, if it's empty it will default to 'melonDS'.",
+      "Use the language and username stored in the DS firmware instead of the core or frontend settings.",
       NULL,
       "system",
       {
@@ -128,7 +128,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_language",
       "Language",
       NULL,
-      "Selected language will be used if 'Use Firmware Settings' is disabled or if firmware file was not found.",
+      "Language reported to the game when Use Firmware Settings is disabled. A game may still use its own language selection.",
       NULL,
       "system",
       {
@@ -146,7 +146,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_randomize_mac_address",
       "Randomize MAC Address",
       NULL,
-      NULL,
+      "Generate a random emulated wireless MAC address instead of using the configured address. Applies when initializing the console.",
       NULL,
       "system",
       {
@@ -160,7 +160,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_dsi_sdcard",
       "Enable DSi SD Card",
       NULL,
-      NULL,
+      "Enable the emulated DSi SD card in DSi mode. Has no effect in DS mode.",
       NULL,
       "system",
       {
@@ -172,70 +172,70 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
    {
       "melonds_rearmed_frameskip", "Frameskip", NULL,
-      "Skip software scanline composition on selected frames. Adaptive skips when emulation exceeds the frame budget.",
+      "Software renderer only. Fixed omits drawing on a repeating schedule; Adaptive omits drawing only when emulation is over budget. CPU, timing and audio continue running. Enable Experimental 3D Frameskip to also omit unneeded 3D raster work.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "fixed", "Fixed" }, { "adaptive", "Adaptive" }, { NULL, NULL } },
       "disabled"
    },
    {
       "melonds_rearmed_frameskip_limit", "Frameskip Limit", NULL,
-      "Maximum consecutive frames to skip.",
+      "In fixed mode, omit N frames per drawn frame. If a repeating multi-frame display pattern is detected, omit N whole periods per drawn period to refresh all display phases. Adaptive limits consecutive omissions to N individual frames. Larger values may look less smooth.",
       NULL, "video",
       { { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { NULL, NULL } },
       "1"
    },
    {
       "melonds_rearmed_frameskip_safe", "Safe Frameskip", NULL,
-      "Protect capture and FIFO at frame start. Experimental 3D skipping checks each scanline instead.",
+      "Compatibility guard for general frameskip when both experimental 3D skip modes are off: refuse skips when capture or display FIFO/DMA is active at frame start. This may reduce or prevent performance gains. When experimental 3D skipping is active, scanline-level capture protections apply instead.",
       NULL, "video",
       { { "enabled", "Enabled" }, { "disabled", "Disabled" }, { NULL, NULL } },
       "enabled"
    },
    {
       "melonds_rearmed_experimental_3d_frameskip", "Experimental 3D Frameskip", NULL,
-      "Skip software 3D rasterization unless a capture needs current 3D pixels.",
+      "With general frameskip enabled, defer or omit software 3D rasterization on skipped frames when no current 3D pixels are needed; render on demand for display capture. Does not intentionally discard capture writes. May save little in capture-heavy scenes.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
    },
    {
       "melonds_rearmed_3d_frameskip_mode", "Independent 3D Frameskip (Experimental)", NULL,
-      "Reuse the last completed 3D image while drawing current 2D graphics. Capture and FIFO override reuse. Software renderer only.",
+      "Software renderer only. Reuse the last completed 3D image while still drawing current 2D graphics; can run without general frameskip. Fixed requests reuse on a schedule, Adaptive when over budget. Required 3D capture reads override reuse. Reuse is paused when alternating display phases are detected.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "fixed", "Fixed" }, { "adaptive", "Adaptive" }, { NULL, NULL } },
       "disabled"
    },
    {
       "melonds_rearmed_3d_frameskip_limit", "Independent 3D Frameskip Limit", NULL,
-      "Maximum consecutive requests to reuse 3D pixels.",
+      "Maximum consecutive requests to reuse the previous 3D raster when Independent 3D Frameskip is enabled. Larger values can make 3D motion less smooth; required capture reads may still trigger rasterization.",
       NULL, "video",
       { { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { NULL, NULL } },
       "1"
    },
    {
       "melonds_rearmed_experimental_simd_rasterizer", "Experimental SIMD Rasterizer", NULL,
-      "Use NEON or SSE2 in the software 3D rasterizer on supported CPUs.",
+      "Use NEON on supported ARM64 builds or SSE2 on supported x86 builds for selected software 3D raster operations. May improve performance; disable for compatibility or comparison. Separate from Experimental ARM64 NEON.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
    },
    {
       "melonds_rearmed_raster_workers", "3D Raster Workers (Experimental)", NULL,
-      "Split software rendering into horizontal bands. 1 uses the original renderer. Shadow scenes always use the original path.",
+      "Split software 3D rasterization into horizontal bands across 1, 2 or 4 workers. 1 uses the original single-raster path. Scenes requiring the serial path (such as shadows) fall back automatically. More workers can cost synchronization time; compare 1 and 2 on slower CPUs.",
       NULL, "video",
       { { "1", "1 (Original)" }, { "2", NULL }, { "4", NULL }, { NULL, NULL } },
       "1"
    },
    {
       "melonds_rearmed_decoded_texture_cache", "Decoded Texture Cache (Experimental)", NULL,
-      "Cache decoded color and alpha for frequently reused 3D textures, up to 8 MiB. Software renderer only. Disable for comparison or if performance regresses.",
+      "Cache decoded color and alpha for frequently reused 3D textures (up to 8 MiB). Software renderer only. Helps repeated textures but decoding and cache misses may cost time. Disable for comparison or if performance regresses.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
    },
    {
       "melonds_rearmed_frameskip_diagnostics", "Frameskip Diagnostics", NULL,
-      "Log frameskip counts and separate ARM9, ARM7, 2D and 3D rendering times to the terminal once per second. CPU times cover interpreted execution.",
+      "Log skip requests, effective skips, display period, capture reads, raster waits and CPU/render timings once per second. Interpreter CPU times exclude JIT execution. For testing only; logging may affect performance.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
@@ -243,7 +243,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(__aarch64__) && defined(__ARM_NEON)
    {
       "melonds_rearmed_experimental_neon", "Experimental ARM64 NEON", NULL,
-      "Vectorize software framebuffer conversion, master brightness and standard alpha blending on AArch64.",
+      "Use ARM64 NEON for selected software 2D blending, master brightness and framebuffer conversion operations. Separate from Experimental SIMD Rasterizer (3D). Disable for compatibility or comparison.",
       NULL, "video",
       { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
       "disabled"
@@ -254,7 +254,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_threaded_renderer",
       "Threaded Software Renderer",
       NULL,
-      NULL,
+      "Run the software 3D rasterizer on a separate thread so emulation and drawing can overlap. Separate from 3D Raster Workers. May improve performance on multicore CPUs; disable when troubleshooting synchronization or stability.",
       NULL,
       "video",
       {
@@ -270,7 +270,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_opengl_renderer",
       "OpenGL Renderer (Restart)",
       NULL,
-      NULL,
+      "Use the hardware OpenGL renderer instead of the software rasterizer. Requires a supported graphics context and a restart. Software-only frameskip and raster optimizations do not apply.",
       NULL,
       "video",
       {
@@ -284,7 +284,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_opengl_resolution",
       "OpenGL Internal Resolution",
       NULL,
-      NULL,
+      "Scale the internal OpenGL 3D rendering resolution above the native 256x192 per screen. Higher values increase GPU work and memory use; this is not a software-renderer option.",
       NULL,
       "video",
       {
@@ -304,7 +304,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_opengl_better_polygons",
       "OpenGL Improved Polygon Splitting",
       NULL,
-      NULL,
+      "Use improved polygon splitting in the OpenGL renderer for more accurate rendering of some polygons; may increase graphics work.",
       NULL,
       "video",
       {
@@ -318,7 +318,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_opengl_filtering",
       "OpenGL Filtering",
       NULL,
-      NULL,
+      "Choose nearest (sharp pixels) or linear (smoothed) filtering for OpenGL output.",
       NULL,
       "video",
       {
@@ -333,7 +333,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_mic_input",
       "Microphone Input",
       NULL,
-      "Choose the type of noise that will be used as microphone input.",
+      "Choose the synthetic microphone input: blowing noise or white noise.",
       NULL,
       "audio",
       {
@@ -347,7 +347,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_audio_bitrate",
       "Audio Bitrate",
       NULL,
-      NULL,
+      "Choose the emulated audio output bit depth automatically or force 10-bit or 16-bit processing. This changes audio quantization, not video performance.",
       NULL,
       "audio",
       {
@@ -362,7 +362,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_audio_interpolation",
       "Audio Interpolation",
       NULL,
-      NULL,
+      "Choose how audio samples are interpolated. Linear, Cosine and Cubic can smooth the sound at additional processing cost; None avoids interpolation.",
       NULL,
       "audio",
       {
@@ -378,7 +378,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_touch_mode",
       "Touch Mode",
       NULL,
-      "Mouse and Joystick can be used together. Joystick moves the stylus; press R3 (or the configured Touch Button) to touch. Existing Mouse-only settings remain valid.",
+      "Choose mouse, touchscreen, joystick, combined mouse and joystick, or disabled stylus input. With joystick input, move the stylus with the configured stick and press the configured Touch Button.",
       NULL,
       "screen",
       {
@@ -395,7 +395,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_touch_stick",
       "Touch Analog Stick",
       NULL,
-      "Select the right, left or both analog sticks. When using the left stick, disable RetroArch Analog to Digital mapping if it interferes with DS direction buttons.",
+      "Choose the analog stick used for joystick stylus movement. If the left stick also controls DS directions through RetroArch Analog to Digital, disable that mapping to avoid conflicts.",
       NULL,
       "screen",
       {
@@ -410,7 +410,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_touch_click",
       "Touch Button",
       NULL,
-      "Choose which stick click presses the stylus. L3 and Either replace the close-lid action on L3 while joystick touch is enabled.",
+      "Choose which stick click presses the stylus in joystick touch mode. L3 or Either replaces the close-lid action on L3.",
       NULL,
       "screen",
       {
@@ -425,7 +425,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_swapscreen_mode",
       "Swap Screen Mode",
       NULL,
-      "Choose if the 'Swap screens' button should work on press or on hold.",
+      "Toggle swaps screens until the next press. Hold swaps screens only while the swap button is held.",
       NULL,
       "screen",
       {
@@ -439,7 +439,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_screen_layout",
       "Screen Layout",
       NULL,
-      "Choose how many screens should be displayed and how they should be displayed.",
+      "Choose the order and arrangement of the two DS screens, a single screen, or a hybrid layout with one enlarged screen.",
       NULL,
       "screen",
       {
@@ -459,7 +459,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_screen_gap",
       "Screen Gap",
       NULL,
-      "Choose how large the gap between the 2 screens should be.",
+      "Set the spacing between screens in layouts that show both. Does not change the DS graphics resolution.",
       NULL,
       "screen",
       {
@@ -598,7 +598,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_hybrid_small_screen",
       "Hybrid Small Screen Mode",
       NULL,
-      "Choose the position of the small screen when using a 'hybrid' mode, or if it should show both screens.",
+      "Choose which screen occupies the small area of a hybrid layout, or Duplicate to show both screens there. Has no effect in non-hybrid layouts.",
       NULL,
       "screen",
       {
@@ -614,7 +614,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_hybrid_ratio",
       "Hybrid Ratio (OpenGL Only)",
       NULL,
-      NULL,
+      "Choose the size ratio between the enlarged and small screens in an OpenGL hybrid layout.",
       NULL,
       "screen",
       {
@@ -630,7 +630,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_jit_enable",
       "JIT Enable (Restart)",
       NULL,
-      NULL,
+      "Use dynamic recompilation for the emulated ARM CPUs instead of the interpreter. Usually faster. Disable for troubleshooting or compatibility testing; restart content after changing.",
       NULL,
       "cpu",
       {
@@ -644,7 +644,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_jit_block_size",
       "JIT Block Size",
       NULL,
-      NULL,
+      "Maximum number of guest instructions in a JIT block. Larger blocks may reduce dispatch overhead but can increase compilation cost. Only applies with JIT enabled.",
       NULL,
       "cpu",
       {
@@ -688,7 +688,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_jit_branch_optimisations",
       "JIT Branch Optimisations",
       NULL,
-      NULL,
+      "Allow the JIT to optimize branch handling. May reduce dispatch overhead. Disable for compatibility testing; only applies with JIT enabled.",
       NULL,
       "cpu",
       {
@@ -702,7 +702,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "melonds_rearmed_jit_literal_optimisations",
       "JIT Literal Optimisations",
       NULL,
-      NULL,
+      "Allow the JIT to optimize loads from literal pools. May reduce memory-access overhead. Disable for compatibility testing; only applies with JIT enabled.",
       NULL,
       "cpu",
       {
