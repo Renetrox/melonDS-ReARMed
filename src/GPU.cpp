@@ -20,6 +20,7 @@
 #include <string.h>
 #include "NDS.h"
 #include "GPU.h"
+#include "FrameskipCadence.h"
 
 #include "GPU2D_Soft.h"
 
@@ -1012,6 +1013,11 @@ bool Experimental3DFrameskip = false;
 bool Skip3DFrame = false;
 bool PreferEarly3D = false;
 
+static DisplayPhaseHistory displayPhaseHistory;
+
+unsigned DisplayPhasePeriod() { return displayPhaseHistory.Period(); }
+void ResetDisplayPhaseHistory() { displayPhaseHistory.Reset(); }
+
 bool CaptureWritesLine(u32 line)
 {
     static constexpr unsigned heights[] = {128, 64, 128, 192};
@@ -1067,6 +1073,9 @@ void StartHBlank(u32 line)
         // note: this should start 48 cycles after the scanline start
         if (line < 192)
         {
+            if (line == 0 && VCount == 0)
+                displayPhaseHistory.Observe(DisplayPhaseSignature(NDS::PowerControl9,
+                    GPU2D_A.DispCnt, GPU2D_B.DispCnt, GPU2D_A.CaptureCnt, GPU2D_A.CaptureLatch));
             GPU2D_Renderer->DrawScanline(line, &GPU2D_A);
             GPU2D_Renderer->DrawScanline(line, &GPU2D_B);
         }
