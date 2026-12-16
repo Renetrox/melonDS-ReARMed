@@ -618,6 +618,8 @@ extern bool Experimental3DFrameskip;
 extern bool Skip3DFrame;
 extern bool PreferEarly3D;
 
+unsigned DisplayPhasePeriod();
+void ResetDisplayPhaseHistory();
 bool CaptureWritesLine(u32 line);
 SkipBlock FrameSkipBlock();
 void StartFrame();
