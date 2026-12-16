@@ -96,6 +96,8 @@ static unsigned skipped_frames = 0;
 static bool recoverFull = false, recover3D = false;
 static bool frameskip_has_frame = false;
 static FixedFrameskip fixed_cadence;
+static AdaptiveDisplayRecovery adaptive_display_recovery;
+static unsigned display_period = 1;
 static FrameskipCadence adaptive_cadence;
 static double presentedMs, skippedMs;
 static bool cachedPresentation;
@@ -159,7 +161,7 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
       "3D_capture=%u 3D_latch=%u 3D_fifo=%u 3D_dma=%u 3D_no_buffer=%u "
       "3D_state_sync=%u 3D_line_waits=%u 3D_joins=%u 3D_visible_starts=%u parallel=%u serial=%u requested=%u effective=%u bands_avoided=%u "
       "2D_effective=%u 3D_identical=%u 3D_predicted=%u host_repeats=%u 3D_deferred_wait_ms=%.3f "
-      "raw_rows=%u composite_rows=%u rows_128x128=%u rows_256x64=%u rows_256x128=%u rows_256x192=%u\n",
+      "raw_rows=%u composite_rows=%u rows_128x128=%u rows_256x64=%u rows_256x128=%u rows_256x192=%u display_period=%u\n",
       diagnostics.frames, diagnostics.frames - diagnostics.skipped,
       diagnostics.skipped, diagnostics.blocked, Avoided2DLines,
       Skipped3DFrames, Stats.blocked,
@@ -173,7 +175,7 @@ static void log_frameskip_diagnostics(FrameskipDiagnostics::Clock::time_point no
       Stats.sync, Stats.lineWaits, Stats.joins, Stats.starts, Parallel.exchange(0), Serial.exchange(0),
       Stats.requested, Stats.effective, Stats.bands, Stats.skipped2D, Stats.identical,
       Stats.predicted, Stats.repeats, late / 1e6, Stats.rawRows, Stats.compositeRows,
-      Stats.sizes[0], Stats.sizes[1], Stats.sizes[2], Stats.sizes[3]);
+      Stats.sizes[0], Stats.sizes[1], Stats.sizes[2], Stats.sizes[3], display_period);
    diagnostics = {};
    diagnostics.start = now;
    Avoided2DLines = 0;
@@ -189,6 +191,9 @@ static void reset_frameskip()
    recoverFull = recover3D = false;
    frameskip_has_frame = false;
    fixed_cadence.Reset();
+   adaptive_display_recovery.Reset();
+   GPU::ResetDisplayPhaseHistory();
+   display_period = 1;
    adaptive_cadence.Reset();
    presentedMs = skippedMs = 0;
    cachedPresentation = false;
@@ -1003,12 +1008,18 @@ void retro_run(void)
    {
       FrameskipDiagnostics::Stats.reported = false;
       const bool software = current_renderer == CurrentRenderer::Software && !enable_opengl;
-      const bool want3d = software && frameskip_has_frame &&
+      // The previous visible line-zero sample is available before scheduling
+      // this frame. A single cached 3D image cannot represent alternating scenes.
+      display_period = software ? GPU::DisplayPhasePeriod() : 1;
+      const bool independentAllowed = display_period == 1;
+      const bool want3d = software && frameskip_has_frame && independentAllowed &&
          independent_3d_mode != FrameskipMode::Disabled && skipped_3d_frames < independent_3d_limit &&
          (independent_3d_mode == FrameskipMode::Fixed || (!recover3D && adaptive_cadence.ShouldSkip()));
       const bool fixed = software && frameskip_mode == FrameskipMode::Fixed;
+      if (fixed) fixed_cadence.SetPeriod(display_period);
+      const bool adaptiveAllowed = adaptive_display_recovery.MaySkip(display_period, skipped_frames != 0);
       const bool wantFull = software && frameskip_has_frame &&
-         (fixed ? fixed_cadence.ShouldSkip() : skipped_frames < frameskip_limit &&
+         (fixed ? fixed_cadence.ShouldSkip() : skipped_frames < frameskip_limit && adaptiveAllowed &&
           (frameskip_mode == FrameskipMode::Adaptive && !recoverFull && adaptive_cadence.ShouldSkip()));
       const auto block = (wantFull && frameskip_safe && !GPU::Experimental3DFrameskip)
          ? GPU::FrameSkipBlock() : GPU::SkipBlock::None;
@@ -1033,7 +1044,7 @@ void retro_run(void)
       const bool nextFullMaySkip = fixed ? fixed_cadence.ShouldSkip() :
          frameskip_mode != FrameskipMode::Disabled &&
          (skip ? skipped_frames + 1 : 0) < frameskip_limit;
-      const bool next3DMaySkip = independent_3d_mode != FrameskipMode::Disabled &&
+      const bool next3DMaySkip = independentAllowed && independent_3d_mode != FrameskipMode::Disabled &&
          (skip3d ? skipped_3d_frames + 1 : 0) < independent_3d_limit;
       GPU::PreferEarly3D = software && !nextFullMaySkip && !next3DMaySkip;
       FrameskipDiagnostics::SavedRaster = false;
@@ -1066,6 +1077,7 @@ void retro_run(void)
          if (skip && !saved)
             recoverFull = !saved2D || !presentedMs || presentedMs - skippedMs < 0.5;
       }
+      adaptive_display_recovery.Observe(skip);
       skipped_frames = skip ? skipped_frames + 1 : 0;
       skipped_3d_frames = skip3d ? skipped_3d_frames + 1 : 0;
       frameskip_has_frame = true;
